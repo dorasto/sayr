@@ -71,7 +71,8 @@ export interface PublicTaskResponse {
 	createdAt?: string | null;
 	updatedAt?: string | null;
 	createdBy?: schema.UserSummary | null;
-	category: string | null;
+	/** The task's category (the endpoint returns the category itself; Peek keys it by id). */
+	category: { id: string } | null;
 	releaseId: string | null;
 }
 
@@ -91,7 +92,7 @@ export function mapPublicTask(data: PublicTaskResponse): PeekPost {
 		createdAt: data.createdAt ? new Date(data.createdAt) : null,
 		updatedAt: data.updatedAt ? new Date(data.updatedAt) : null,
 		createdBy: data.createdBy ?? null,
-		category: data.category,
+		category: data.category?.id ?? null,
 		releaseId: data.releaseId,
 	};
 }

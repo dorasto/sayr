@@ -36,7 +36,9 @@ pnpm add @sayrio/public
 import {
   useOrg,
   useTasks,
-  useComments
+  useComments,
+  useReleases,
+  useRelease
 } from "@sayrio/public/react";
 ```
 
@@ -145,6 +147,91 @@ function Comments({ slug, task, eventsUrl }) {
   data: Comment[];
   loading: boolean;
   error: ApiError | null;
+}
+```
+
+---
+
+### `useReleases(slug, params?, eventsUrl?)`
+
+Lists an organization's public releases (`params` is the same `ReleaseListParams`
+as `Sayr.org.release.list`). With an `eventsUrl`, it refetches on
+`UPDATE_RELEASES` / `DELETE_RELEASE`.
+
+```tsx
+import { useReleases } from "@sayrio/public/react";
+
+const PARAMS = { status: ["planned", "in-progress", "released"], order: "desc", limit: 50 } as const;
+
+function Changelog({ slug, eventsUrl }) {
+  const { releases, loading, error } = useReleases(slug, PARAMS, eventsUrl);
+
+  if (loading) return <span>Loading…</span>;
+  if (error) return <span>{error}</span>;
+
+  return (
+    <ul>
+      {releases.map((release) => (
+        <li key={release.id}>
+          <a href={release.url}>{release.name}</a> ({release.status})
+        </li>
+      ))}
+    </ul>
+  );
+}
+```
+
+#### Returns
+
+```ts
+{
+  releases: Release[];
+  pagination: Pagination | null;
+  loading: boolean;
+  error: string | null;
+  refetch: () => Promise<void>;
+}
+```
+
+---
+
+### `useRelease(slug, releaseSlug, eventsUrl?)`
+
+Fetches one release with its public tasks. With an `eventsUrl`, it refetches
+when a release or task changes.
+
+```tsx
+import { useRelease } from "@sayrio/public/react";
+
+function ReleaseNotes({ slug, releaseSlug }) {
+  const { release, loading } = useRelease(slug, releaseSlug);
+
+  if (loading || !release) return <span>Loading…</span>;
+
+  return (
+    <article>
+      <h2>{release.name}</h2>
+      <div dangerouslySetInnerHTML={{ __html: release.descriptionHtml }} />
+      <ul>
+        {release.tasks.map((task) => (
+          <li key={task.id}>
+            <a href={task.url}>{task.title}</a> {task.category?.name}
+          </li>
+        ))}
+      </ul>
+    </article>
+  );
+}
+```
+
+#### Returns
+
+```ts
+{
+  release: ReleaseDetail | null;
+  loading: boolean;
+  error: string | null;
+  refetch: () => Promise<void>;
 }
 ```
 

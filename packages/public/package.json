@@ -1,6 +1,6 @@
 {
   "name": "@sayrio/public",
-  "version": "1.0.9",
+  "version": "1.1.0",
   "description": "Sayr.io public REST + Server‑Sent Events SDK",
   "license": "MIT",
   "type": "module",
@@ -37,7 +37,8 @@
   "scripts": {
     "check-types": "tsc --noEmit",
     "build": "tsup",
-    "dev": "tsup --watch"
+    "dev": "tsup --watch",
+    "test": "bun test test"
   },
   "devDependencies": {
     "@types/react": "^18.2.0",

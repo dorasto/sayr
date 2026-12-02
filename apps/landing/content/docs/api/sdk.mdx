@@ -118,6 +118,9 @@ if (res.success) {
 }
 ```
 
+Every task has a `url` to its page on the organization's public portal
+(e.g. `https://acme.sayr.io/42`).
+
 ---
 
 ## Comments
@@ -164,6 +167,114 @@ const res = await Sayr.org.categories.list("acme", "desc");
 
 if (res.success) {
   console.log(res.data);
+}
+```
+
+---
+
+## Releases
+
+An organization's public releases: release notes, status, dates, color and icon,
+a link to the release page on Sayr, and the release's public tasks. Private tasks
+and private labels are never included.
+
+### List Releases (Paginated)
+
+```ts
+// A changelog: every non-archived release, newest first
+const res = await Sayr.org.release.list("acme", {
+  status: ["planned", "in-progress", "released"],
+  order: "desc",
+  limit: 50,
+});
+
+if (!res.success) return;
+
+for (const release of res.data.items) {
+  console.log(release.name, release.status, release.releasedAt ?? release.targetDate);
+  console.log(release.descriptionHtml); // release notes (also `descriptionMarkdown`)
+  console.log(release.url); // https://acme.sayr.io/releases/<slug>
+}
+```
+
+| Option   | Type                                        | Default | Description                                                                                                                                  |
+| -------- | ------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status` | `ReleaseStatus \| ReleaseStatus[] \| "all"` | `"all"` | Filter by one or more statuses                                                                                                               |
+| `order`  | `"asc" \| "desc"`                           | —       | Sort by release date (`releasedAt`, else `targetDate`, else `createdAt`). Omitted: upcoming by target date; for `"released"`, newest first |
+| `limit`  | `number`                                    | `10`    | Releases per page (max 50)                                                                                                                   |
+| `page`   | `number`                                    | `1`     | Page number                                                                                                                                  |
+
+Returned shape:
+
+```ts
+ApiResult<{
+  items: Release[];
+  pagination: Pagination;
+}>
+```
+
+---
+
+### Fetch a Single Release
+
+```ts
+const res = await Sayr.org.release.get("acme", "v1-0");
+
+if (!res.success) return;
+
+const release = res.data;
+console.log(release.descriptionMarkdown);
+
+for (const task of release.tasks) {
+  console.log(
+    task.shortId,
+    task.title,
+    task.status,
+    task.category?.name,
+    task.labels.map((label) => label.name),
+    task.url
+  );
+}
+```
+
+Returned shape: `ApiResult<ReleaseDetail>`, a `Release` plus:
+
+```ts
+interface ReleaseDetail extends Release {
+  githubPullRequests: ReleasePullRequest[]; // `body` is always null
+  tasks: ReleaseTask[]; // public tasks only, by short ID
+}
+
+interface ReleaseTask extends Task {
+  assignees: UserSummary[];
+}
+```
+
+---
+
+### Release Types
+
+```ts
+type ReleaseStatus = "planned" | "in-progress" | "released" | "archived";
+
+interface Release {
+  id: string;
+  organizationId: string;
+  name: string;
+  slug: string;
+  description: unknown | null; // raw editor JSON
+  descriptionHtml: string; // "" without a description
+  descriptionMarkdown: string; // "" without a description
+  status: ReleaseStatus;
+  targetDate: string | null;
+  releasedAt: string | null; // set once released
+  color: string | null; // e.g. "hsla(210, 80%, 50%, 1)"
+  icon: string | null;
+  leadId: string | null; // user ID
+  createdBy: string | null; // user ID
+  createdAt: string;
+  updatedAt: string;
+  url: string; // https://{org}.sayr.io/releases/{slug}
 }
 ```
 
@@ -223,6 +334,10 @@ Sayr.sse(org.eventsUrl, {
 });
 ```
 
+Release events: `UPDATE_RELEASES` (a release was created, updated, published,
+or its pull requests changed) and `DELETE_RELEASE` (`data.releaseId`). Treat
+them as a signal to refetch with `Sayr.org.release.list` / `get`.
+
 ### SSE Features
 
 - Automatic reconnection (native in browsers)
@@ -268,6 +383,15 @@ Alias for `Sayr.v1.org`.
 | -------------------------- | ---------------------- |
 | `tasks.list(slug, opts?)`  | List tasks (paginated) |
 | `tasks.get(slug, shortId)` | Fetch a single task    |
+
+---
+
+#### Releases
+
+| Method                           | Description                           |
+| -------------------------------- | ------------------------------------- |
+| `release.list(slug, opts?)`      | List releases (paginated, filterable) |
+| `release.get(slug, releaseSlug)` | Fetch a release with its public tasks |
 
 ---
 
@@ -330,6 +454,8 @@ Typed SSE event constants:
 Sayr.EVENTS.CREATE_TASK;
 Sayr.EVENTS.UPDATE_TASK;
 Sayr.EVENTS.UPDATE_TASK_COMMENTS;
+Sayr.EVENTS.UPDATE_RELEASES;
+Sayr.EVENTS.DELETE_RELEASE;
 Sayr.EVENTS.ERROR;
 ```
 
@@ -346,6 +472,10 @@ import type {
   Comment,
   Label,
   Category,
+  Release,
+  ReleaseDetail,
+  ReleaseTask,
+  ReleaseStatus,
 } from "@sayrio/public";
 ```
 
@@ -361,8 +491,14 @@ import {
   useTasks,
   useTask,
   useComments,
+  useReleases,
+  useRelease,
 } from "@sayrio/public/react";
 ```
+
+`useReleases(slug, params?, eventsUrl?)` returns `{ releases, pagination, loading, error, refetch }`
+and `useRelease(slug, releaseSlug, eventsUrl?)` returns `{ release, loading, error, refetch }`. With an
+`eventsUrl`, both refetch when a release changes.
 
 See **`@sayrio/public/react` README** for full hook documentation.
 

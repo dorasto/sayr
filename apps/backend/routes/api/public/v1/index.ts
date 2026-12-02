@@ -9,7 +9,6 @@ import {
 	getReleasesPage,
 	getTaskByShortId,
 	schema,
-	toPublicRelease,
 	userSummaryColumns,
 } from "@repo/database";
 import { createTraceAsync } from "@repo/opentelemetry/trace";
@@ -24,6 +23,7 @@ import { prosekitJSONToMarkdown } from "@/prosekit/markdown";
 import { describeOkNotFound, describePaginatedRoute } from "../../../../openapi/helpers";
 import { errorResponse, paginatedSuccessResponse, successResponse } from "../../../../responses";
 import { Route as apiPublicMeV1 } from "./me/index";
+import { type PublicTaskSource, publicTaskUrl, toPublicApiRelease, toPublicApiTask } from "./serialize";
 
 const API_LIMITS = {
 	comments: 30,
@@ -327,8 +327,8 @@ const TaskAPISchema = z.object({
 	createdAt: z.string().describe("Task creation timestamp in ISO format"),
 	updatedAt: z.string().describe("Task last update timestamp in ISO format"),
 	title: z.string().describe("Task title"),
-	description: z.string().describe("Task description in blocknote JSON format"),
-	status: z.enum(["backlog", "todo", "in-progress", "done", "cancelled"]).describe("Task status"),
+	description: z.any().nullable().describe("Task description in ProseKit JSON format"),
+	status: z.enum(["backlog", "todo", "in-progress", "done", "canceled"]).describe("Task status"),
 	priority: z.enum(["none", "low", "medium", "high", "urgent"]).describe("Task priority"),
 	createdBy: z
 		.object({
@@ -340,12 +340,16 @@ const TaskAPISchema = z.object({
 		.nullable()
 		.describe("User who created the task"),
 	category: categoriesAPISchema.nullable().describe("Category associated with the task"),
-	labels: LabelAPISchema.array().describe("List of labels associated with the task"),
+	labels: LabelAPISchema.array().describe("Public labels associated with the task"),
 	releaseId: z.string().nullable().describe("ID of the release this task is associated with"),
 	voteCount: z.number().describe("Number of votes the task has received"),
 	parentId: z.string().nullable().describe("ID of the parent task if this is a subtask"),
-	descriptionHtml: z.string().describe("Task description rendered as HTML"),
-	descriptionMarkdown: z.string().describe("Task description rendered as Markdown"),
+	descriptionHtml: z.string().nullable().describe("Task description rendered as HTML, null without a description"),
+	descriptionMarkdown: z
+		.string()
+		.nullable()
+		.describe("Task description rendered as Markdown, null without a description"),
+	url: z.string().describe("URL of the task's page on the organization's public portal"),
 });
 apiPublicRouteV1.get(
 	"/organization/:org_slug/tasks",
@@ -471,7 +475,8 @@ apiPublicRouteV1.get(
 						offset,
 						with: {
 							createdBy: { columns: userSummaryColumns },
-							category: { columns: { id: true, name: true } },
+							category: true,
+							labels: { with: { label: true } },
 						},
 					});
 
@@ -479,8 +484,11 @@ apiPublicRouteV1.get(
 						...t,
 						aiSummaryGeneratedAt: null,
 						aiSummaryHash: null,
+						// Private labels are internal: only public ones go out.
+						labels: t.labels.map((l) => l.label).filter((label) => label.visible === "public"),
 						descriptionHtml: t.description && prosekitJSONToHTML(t.description),
 						descriptionMarkdown: t.description && prosekitJSONToMarkdown(t.description),
+						url: publicTaskUrl(organization.slug, t.shortId),
 					}));
 				},
 				{
@@ -601,26 +609,16 @@ apiPublicRouteV1.get(
 			});
 			return c.json(errorResponse("No Task found"), 404);
 		}
+		// getTaskByShortId leaves `category` as the raw id; the public payload carries the category itself.
+		const categoryId = task.category;
+		const category = categoryId
+			? ((await db.query.category.findFirst({
+					where: (cat) => and(eq(cat.id, categoryId), eq(cat.organizationId, organization.id)),
+				})) ?? null)
+			: null;
+
 		return c.json(
-			successResponse({
-				id: task.id,
-				organizationId: task.organizationId,
-				shortId: task.shortId,
-				visible: task.visible,
-				createdAt: task.createdAt?.toISOString(),
-				updatedAt: task.updatedAt?.toISOString(),
-				title: task.title,
-				description: task.description,
-				status: task.status,
-				priority: task.priority,
-				createdBy: task.createdBy,
-				category: task.category,
-				releaseId: task.releaseId,
-				voteCount: task.voteCount,
-				parentId: task.parentId,
-				descriptionHtml: task.description && prosekitJSONToHTML(task.description),
-				descriptionMarkdown: task.description && prosekitJSONToMarkdown(task.description),
-			})
+			successResponse(toPublicApiTask({ ...task, createdBy: task.createdBy ?? null, category }, organization.slug))
 		);
 	}
 );
@@ -896,36 +894,80 @@ const ReleaseAPISchema = z.object({
 	organizationId: z.string().describe("ID of the organization this release belongs to"),
 	name: z.string().describe("Release name"),
 	slug: z.string().describe("Release slug used in URLs"),
-	description: z.string().describe("Release description in blocknote JSON format"),
-	descriptionHtml: z.string().describe("Release description rendered as HTML"),
-	descriptionMarkdown: z.string().describe("Release description rendered as Markdown"),
+	description: z.any().nullable().describe("Release description (release notes) in ProseKit JSON format"),
+	descriptionHtml: z.string().describe("Release description rendered as HTML, empty without a description"),
+	descriptionMarkdown: z.string().describe("Release description rendered as Markdown, empty without a description"),
 	status: z.enum(["planned", "in-progress", "released", "archived"]).describe("Release status"),
-	targetDate: z.string().describe("Release target date in ISO format"),
+	targetDate: z.string().nullable().describe("Release target date in ISO format, null if not set"),
 	releasedAt: z.string().nullable().describe("Release date in ISO format, null if not released yet"),
-	color: z.string().describe("Release color in hsla code"),
-	icon: z.string().nullable().describe("Release icon URL or identifier"),
-	createdBy: z
-		.object({
-			id: z.string().describe("User ID"),
-			name: z.string().describe("User name"),
-		})
-		.nullable()
-		.describe("User who created the release, or null if user data is not available"),
+	color: z.string().nullable().describe("Release color in hsla code"),
+	icon: z.string().nullable().describe("Release icon identifier"),
+	leadId: z.string().nullable().describe("User ID of the release lead, null if not set"),
+	createdBy: z.string().nullable().describe("User ID of the release's creator, null if the user was deleted"),
 	createdAt: z.string().describe("Release creation timestamp in ISO format"),
 	updatedAt: z.string().describe("Release last update timestamp in ISO format"),
+	url: z.string().describe("URL of the release's page on the organization's public portal"),
 });
+
+const RELEASE_STATUSES = ["planned", "in-progress", "released", "archived"] as const;
+type ReleaseStatusParam = (typeof RELEASE_STATUSES)[number];
+
 /**
  * GET /organization/:org_slug/releases
- * Returns paginated releases for an org.
- * Query params: page (default 1), limit (default 10, max 50), status (all|planned|in-progress|released|archived)
+ * Returns paginated releases for an org, as `data: { releases, pagination }`.
+ * Query params: page (default 1), limit (default 10, max 50),
+ * status (`all`, one status, or a comma-separated list such as `planned,in-progress,released`),
+ * order (`asc`|`desc` by release date; omitted = per-status default order, see `getReleasesPage`)
  */
 apiPublicRouteV1.get(
 	"/organization/:org_slug/releases",
-	describePaginatedRoute({
+	describeOkNotFound({
 		summary: "Get Organization Releases",
-		description: "Retrieve paginated releases for the specified organization.",
-		dataSchema: ReleaseAPISchema,
-		maxLimit: 50,
+		description:
+			"Retrieve paginated releases for the specified organization. Unlike the tasks list, the releases and the pagination are both inside `data`.",
+		dataSchema: z.object({
+			releases: z.array(ReleaseAPISchema),
+			pagination: z.object({
+				page: z.number(),
+				limit: z.number(),
+				totalItems: z.number(),
+				totalPages: z.number(),
+				hasMore: z.boolean(),
+			}),
+		}),
+		parameters: [
+			{ name: "org_slug", in: "path", required: true, schema: { type: "string" } },
+			{
+				name: "status",
+				in: "query",
+				required: false,
+				schema: { type: "string", default: "all" },
+				description:
+					"`all`, or one or more comma-separated statuses: `planned`, `in-progress`, `released`, `archived` (e.g. `planned,in-progress,released`).",
+			},
+			{
+				name: "order",
+				in: "query",
+				required: false,
+				schema: { type: "string", enum: ["asc", "desc"] },
+				description:
+					"Sort by release date (`releasedAt`, else `targetDate`, else `createdAt`). Omitted: upcoming by target date, or for `status=released` newest release first, for `status=archived` most recently updated first.",
+			},
+			{
+				name: "limit",
+				in: "query",
+				required: false,
+				schema: { type: "integer", minimum: 1, maximum: 50, default: 10 },
+				description: "Number of releases per page",
+			},
+			{
+				name: "page",
+				in: "query",
+				required: false,
+				schema: { type: "integer", minimum: 1, default: 1 },
+				description: "Page number (starting from 1)",
+			},
+		],
 		tags: ["Organization"],
 	}),
 	async (c) => {
@@ -940,29 +982,55 @@ apiPublicRouteV1.get(
 			return c.json(errorResponse("Organization not available"), 404);
 		}
 
-		const pageParam = Number(c.req.query("page") ?? "1");
-		const limitParam = Number(c.req.query("limit") ?? "10");
-		const statusParam = (c.req.query("status") ?? "all") as
-			| "all"
-			| "planned"
-			| "in-progress"
-			| "released"
-			| "archived";
+		const pageParam = Number(c.req.query("page") ?? "1") || 1;
+		const limitParam = Math.max(Number(c.req.query("limit") ?? "10") || 10, 1);
+		const statusQuery = c.req.query("status") ?? "all";
+		const orderQuery = c.req.query("order");
+
+		let status: ReleaseStatusParam[] | "all" = "all";
+		if (statusQuery !== "all") {
+			const requested = statusQuery.split(",").map((s) => s.trim());
+			const valid = requested.filter((s): s is ReleaseStatusParam =>
+				(RELEASE_STATUSES as readonly string[]).includes(s)
+			);
+			if (valid.length === 0 || valid.length !== requested.length) {
+				return c.json(
+					errorResponse(
+						"Invalid status",
+						`Query parameter \`status\` must be \`all\` or a comma-separated list of: ${RELEASE_STATUSES.join(", ")}`
+					),
+					400
+				);
+			}
+			status = valid;
+		}
+
+		if (orderQuery !== undefined && orderQuery !== "asc" && orderQuery !== "desc") {
+			return c.json(errorResponse("Invalid order", "Query parameter `order` must be `asc` or `desc`"), 400);
+		}
 
 		const result = await getReleasesPage(org.id, {
 			page: pageParam,
 			limit: limitParam,
-			status: statusParam,
+			status,
+			order: orderQuery,
 		});
-		result.releases = result.releases.map((release) => ({
-			...release,
-			descriptionHtml: release.description ? prosekitJSONToHTML(release.description) : "",
-			descriptionMarkdown: release.description ? prosekitJSONToMarkdown(release.description) : "",
-		}));
 
-		return c.json(successResponse(result));
+		return c.json(
+			successResponse({
+				releases: result.releases.map((release) => toPublicApiRelease(release, org.slug)),
+				pagination: result.pagination,
+			})
+		);
 	}
 );
+
+const UserSummaryAPISchema = z.object({
+	id: z.string().describe("User ID"),
+	name: z.string().describe("User name"),
+	displayName: z.string().nullable().describe("User display name"),
+	image: z.string().nullable().describe("User avatar URL"),
+});
 
 /**
  * GET /organization/:org_slug/releases/:release_slug
@@ -972,10 +1040,35 @@ apiPublicRouteV1.get(
 	"/organization/:org_slug/releases/:release_slug",
 	describeOkNotFound({
 		summary: "Get Release",
-		description: "Retrieve the specified release for the organization.",
+		description: "Retrieve the specified release for the organization, with its public tasks.",
 		dataSchema: z.object({
 			...ReleaseAPISchema.shape,
-			tasks: z.array(TaskAPISchema),
+			githubPullRequests: z
+				.array(
+					z.object({
+						id: z.string(),
+						repositoryId: z.string(),
+						organizationId: z.string(),
+						taskId: z.string().nullable(),
+						releaseId: z.string().nullable(),
+						prNumber: z.number(),
+						prUrl: z.string(),
+						title: z.string(),
+						body: z.null().describe("Always null on the public API"),
+						headSha: z.string(),
+						baseBranch: z.string(),
+						headBranch: z.string(),
+						state: z.string().describe("open | closed"),
+						merged: z.boolean(),
+						mergeCommitSha: z.string().nullable(),
+						createdAt: z.string(),
+						updatedAt: z.string(),
+					})
+				)
+				.describe("GitHub pull requests linked to the release"),
+			tasks: z
+				.array(z.object({ ...TaskAPISchema.shape, assignees: z.array(UserSummaryAPISchema) }))
+				.describe("The release's public tasks, by short ID"),
 		}),
 		tags: ["Organization"],
 	}),
@@ -998,53 +1091,28 @@ apiPublicRouteV1.get(
 
 		// Fetch tasks for this release, public visibility only
 		const tasks = await db.query.task.findMany({
-			where: (t) => and(eq(t.releaseId, release.id), eq(t.visible, "public")),
+			where: (t) => and(eq(t.organizationId, org.id), eq(t.releaseId, release.id), eq(t.visible, "public")),
+			orderBy: (t, { asc }) => asc(t.shortId),
+			columns: { embedding: false },
 			with: {
-				labels: {
-					with: {
-						label: true,
-					},
-				},
-				assignees: {
-					with: {
-						user: {
-							columns: userSummaryColumns,
-						},
-					},
-				},
+				createdBy: { columns: userSummaryColumns },
+				category: true,
+				labels: { with: { label: true } },
+				assignees: { with: { user: { columns: userSummaryColumns } } },
 			},
 		});
 
-		const tasksWithLabels = tasks.map((task) => ({
-			id: task.id,
-			organizationId: task.organizationId,
-			shortId: task.shortId,
-			visible: task.visible,
-			createdAt: task.createdAt?.toISOString(),
-			updatedAt: task.updatedAt?.toISOString(),
-			title: task.title,
-			description: task.description,
-			status: task.status,
-			priority: task.priority,
-			createdBy: task.createdBy,
-			category: task.category,
-			releaseId: task.releaseId,
-			voteCount: task.voteCount,
-			parentId: task.parentId,
-			descriptionHtml: task.description && prosekitJSONToHTML(task.description),
-			descriptionMarkdown: task.description && prosekitJSONToMarkdown(task.description),
-			// Private labels are internal: only public ones go out.
-			labels: task.labels.map((l) => l.label).filter((label) => label.visible === "public"),
-			assignees: task.assignees.map((a) => a.user),
-		}));
-
 		return c.json(
 			successResponse({
-				// Linked PR bodies can carry private-repo detail — public projection only.
-				...toPublicRelease(release),
-				descriptionHtml: release.description ? prosekitJSONToHTML(release.description) : "",
-				descriptionMarkdown: release.description ? prosekitJSONToMarkdown(release.description) : "",
-				tasks: tasksWithLabels,
+				// Linked PR bodies can carry private-repo detail — toPublicApiRelease blanks them.
+				...toPublicApiRelease(release, org.slug),
+				tasks: tasks.map((task) => ({
+					...toPublicApiTask(
+						{ ...task, labels: task.labels.map((l) => l.label) } satisfies PublicTaskSource,
+						org.slug
+					),
+					assignees: task.assignees.map((a) => a.user),
+				})),
 			})
 		);
 	}
