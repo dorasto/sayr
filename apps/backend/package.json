@@ -12,6 +12,7 @@
 		"internal:start": "op run --env-file .env -- bun run start",
 		"lint": "biome check .",
 		"lint:fix": "biome check . --write",
+		"test": "bun test",
 		"format": "biome format --write ."
 	},
 	"dependencies": {

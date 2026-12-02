@@ -76,10 +76,21 @@ export const prosekitSchema = new Schema({
 			],
 			toDOM: (node) => (node.attrs.start === 1 ? ["ol", 0] : ["ol", { start: node.attrs.start }, 0]),
 		},
+		// The editor stores flat `list` nodes; ./normalizeLists.ts rewrites them into this nested shape for
+		// serializing, so content is the flat item's `block+`. `checked`: null for a plain item, boolean for a task.
 		listItem: {
-			content: "paragraph block*",
+			attrs: { checked: { default: null } },
+			content: "block+",
 			parseDOM: [{ tag: "li" }],
-			toDOM: () => ["li", 0],
+			toDOM: (node) =>
+				node.attrs.checked === null
+					? ["li", 0]
+					: [
+							"li",
+							{ class: "task-list-item", "data-checked": String(node.attrs.checked) },
+							["input", { type: "checkbox", disabled: "", ...(node.attrs.checked ? { checked: "" } : {}) }],
+							["div", 0],
+						],
 			defining: true,
 		},
 		horizontalRule: {

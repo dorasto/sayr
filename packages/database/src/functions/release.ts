@@ -149,20 +149,25 @@ export async function getReleaseLatestUpdates(orgId: string): Promise<Record<str
 /**
  * Fetches a paginated list of releases for an organization.
  *
- * Sort logic per status:
+ * Sort logic, when `order` is omitted (per status):
  *  - planned / in-progress: targetDate ASC NULLS LAST (nearest upcoming first)
  *  - released: releasedAt DESC (most recently shipped first)
  *  - archived: updatedAt DESC
+ *  - several statuses or "all": targetDate ASC NULLS LAST
+ *
+ * With `order`, releases are sorted by their release date — `releasedAt`, falling back to `targetDate`, then
+ * `createdAt` — in that direction (so `desc` lists upcoming releases first, then shipped ones newest first).
  *
  * @param orgId  - The organization ID
- * @param opts   - Pagination + filter options
+ * @param opts   - Pagination + filter options; `status` may list several statuses
  */
 export async function getReleasesPage(
 	orgId: string,
 	opts: {
 		page?: number;
 		limit?: number;
-		status?: ReleaseStatus | "all";
+		status?: ReleaseStatus | ReleaseStatus[] | "all";
+		order?: "asc" | "desc";
 	} = {}
 ): Promise<{
 	releases: schema.releaseType[];
@@ -178,25 +183,31 @@ export async function getReleasesPage(
 	const limit = Math.min(opts.limit ?? 10, 50);
 	const offset = (page - 1) * limit;
 	const status = opts.status ?? "all";
+	const statuses = status === "all" ? null : Array.isArray(status) ? status : [status];
 
-	const whereClause =
-		status === "all"
-			? eq(schema.release.organizationId, orgId)
-			: and(eq(schema.release.organizationId, orgId), eq(schema.release.status, status));
+	const whereClause = statuses
+		? and(eq(schema.release.organizationId, orgId), inArray(schema.release.status, statuses))
+		: eq(schema.release.organizationId, orgId);
 
 	const [countResult] = await db.select({ count: sql<number>`count(*)` }).from(schema.release).where(whereClause);
 
 	const totalItems = Number(countResult?.count ?? 0);
 	const totalPages = Math.max(Math.ceil(totalItems / limit), 1);
 
-	// Build sort order based on requested status (or default for "all")
+	const single = statuses?.length === 1 ? statuses[0] : null;
 	let orderBy: SQL[];
-	if (status === "released") {
+	if (opts.order) {
+		const releaseDate = sql`COALESCE(${schema.release.releasedAt}, ${schema.release.targetDate}, ${schema.release.createdAt})`;
+		orderBy = [
+			opts.order === "asc" ? sql`${releaseDate} ASC NULLS LAST` : sql`${releaseDate} DESC NULLS LAST`,
+			asc(schema.release.slug),
+		];
+	} else if (single === "released") {
 		orderBy = [desc(schema.release.releasedAt), desc(schema.release.updatedAt)];
-	} else if (status === "archived") {
+	} else if (single === "archived") {
 		orderBy = [desc(schema.release.updatedAt)];
 	} else {
-		// planned, in-progress, or "all" — soonest target date first, nulls last
+		// planned, in-progress, several statuses or "all" — soonest target date first, nulls last
 		orderBy = [sql`${schema.release.targetDate} ASC NULLS LAST`, asc(schema.release.slug)];
 	}
 

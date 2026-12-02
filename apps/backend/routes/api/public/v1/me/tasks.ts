@@ -28,6 +28,7 @@ import type { ServerEventBaseMessage } from "@/routes/events/types";
 import { checkTaskSummaryAccess, getTaskAiSummary } from "../../../../../lib/ai/task-summary";
 import { assertApiAccess } from "../../../../../lib/apiKeyAuth";
 import { resolveOrganizationId, resolveReleaseId, resolveTaskId } from "../../../../../lib/apiRefs";
+import { publicPortalUrl } from "../../../../../lib/portalUrl";
 import { updateTaskService } from "../../../../../lib/tasks/updateTask";
 import {
 	TaskNotFoundError as AssigneesTaskNotFoundError,
@@ -290,7 +291,7 @@ tasksRoute.post(
 				shortId: task.shortId,
 				title: task.title,
 				orgSlug: organization?.slug,
-				publicPortalUrl: `${process.env.APP_ENV === "development" ? `http://${organization?.slug}.${process.env.VITE_ROOT_DOMAIN}:3000` : `https://${organization?.slug}.${process.env.VITE_ROOT_DOMAIN}`}/${task.shortId}`,
+				publicPortalUrl: publicPortalUrl(organization?.slug ?? "", `/${task.shortId}`),
 			})
 		);
 	}

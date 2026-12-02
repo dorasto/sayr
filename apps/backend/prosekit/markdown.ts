@@ -1,5 +1,6 @@
 import type { schema } from "@repo/database";
 import { MarkdownSerializer } from "prosemirror-markdown";
+import { normalizeFlatLists } from "./normalizeLists";
 import { prosekitSchema } from "./schema";
 
 const markdownSerializer = new MarkdownSerializer(
@@ -37,6 +38,7 @@ const markdownSerializer = new MarkdownSerializer(
 			state.renderList(node, "  ", (i) => `${start + i}. `);
 		},
 		listItem: (state, node) => {
+			if (node.attrs.checked !== null) state.write(node.attrs.checked ? "[x] " : "[ ] ");
 			state.renderContent(node);
 		},
 		horizontalRule: (state, node) => {
@@ -103,15 +105,6 @@ const markdownSerializer = new MarkdownSerializer(
 			if (node.marks.some((mark) => mark.type.name === "templatePlaceholder")) return;
 			state.text(node.text || "");
 		},
-		list: (state, node) => {
-			const { kind } = node.attrs;
-			const start = node.attrs.start || 1;
-			state.renderList(node, "  ", (i) => {
-				if (kind === "ordered") return `${start + i}. `;
-				if (kind === "task") return node.attrs.checked ? "- [x] " : "- [ ] ";
-				return "- ";
-			});
-		},
 	},
 	{
 		bold: { open: "**", close: "**", mixable: true, expelEnclosingWhitespace: true },
@@ -147,8 +140,9 @@ function stripUnknownMarks(node: schema.NodeJSON): schema.NodeJSON {
 
 export function prosekitJSONToMarkdown(jsonDoc: schema.NodeJSON): string {
 	try {
-		const node = prosekitSchema.nodeFromJSON(stripUnknownMarks(jsonDoc));
-		return markdownSerializer.serialize(node);
+		const node = prosekitSchema.nodeFromJSON(normalizeFlatLists(stripUnknownMarks(jsonDoc)));
+		// Tight lists: no blank line between items (editor lists have no loose/tight distinction).
+		return markdownSerializer.serialize(node, { tightLists: true });
 	} catch (error) {
 		console.error("ProseKit → Markdown conversion failed:", error);
 		return "[Invalid content]";
