@@ -49,7 +49,7 @@ describe("mapPublicTask", () => {
 		createdAt: "2026-04-26T10:00:00.000Z",
 		updatedAt: null,
 		createdBy: { id: "user_1", name: "Tommerty", image: null },
-		category: "cat_1",
+		category: { id: "cat_1" },
 		releaseId: null,
 	};
 
