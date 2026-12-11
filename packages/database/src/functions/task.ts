@@ -1,4 +1,5 @@
-import { resolveOrgAiStatus } from "@repo/util";
+import { isAiAllowedForOrg } from "@repo/edition";
+import { isAiFeatureEnabled, resolveOrgAiStatus } from "@repo/util";
 import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { NodeJSON } from "../../schema";
 import { taskComment } from "../../schema/taskComment.schema";
@@ -1409,20 +1410,35 @@ export async function updateTaskEmbedding(orgId: string, taskId: string, embeddi
 		.where(and(eq(schema.task.organizationId, orgId), eq(schema.task.id, taskId)));
 }
 
+/** The recommendation kinds that read `task.embedding` (see the recommendations route in apps/backend). */
+const EMBEDDING_FEATURE_IDS = ["recommend-relations", "recommend-labels", "recommend-category"];
+
 /**
- * Whether an org's task text may be sent to the embedding provider. Embedding
- * is an AI feature, so an org that switched AI off (`settings.ai.disabled`,
- * resolved the same way as the AI route gate) must not have its task content
- * leave the instance. Checked at the `embed_task` enqueue sites and again in
- * the worker. Edition gating (`semanticSearchEnabled`) is separate.
+ * Whether an org's task text may be sent to the embedding provider. Embeddings
+ * only feed AI recommendations, so this applies the same checks as the AI route
+ * gate (apps/backend/lib/ai/gate.ts): the plan includes AI, the org hasn't
+ * switched AI off and isn't rate limited, and a feature that uses them is on.
+ */
+export function canEmbedTasks(org: Pick<schema.organizationType, "plan" | "settings">): boolean {
+	if (!isAiAllowedForOrg(org.plan)) return false;
+	const { aiDisabled, aiRateLimited } = resolveOrgAiStatus(org.settings);
+	if (aiDisabled || aiRateLimited) return false;
+	return (
+		isAiFeatureEnabled(org.settings, "recommendations") &&
+		EMBEDDING_FEATURE_IDS.some((id) => isAiFeatureEnabled(org.settings, id))
+	);
+}
+
+/**
+ * `canEmbedTasks` for an org id. Checked at the `embed_task` enqueue sites and
+ * again in the worker. Edition gating (`semanticSearchEnabled`) is separate.
  */
 export async function isTaskEmbeddingAllowedForOrg(orgId: string): Promise<boolean> {
 	const org = await db.query.organization.findFirst({
 		where: (o) => eq(o.id, orgId),
-		columns: { settings: true },
+		columns: { plan: true, settings: true },
 	});
-	if (!org) return false;
-	return !resolveOrgAiStatus(org.settings).aiDisabled;
+	return org ? canEmbedTasks(org) : false;
 }
 
 export interface SimilarTask {

@@ -328,7 +328,7 @@ export async function createTaskService(params: CreateTaskServiceParams) {
 	// Fire-and-forget: generates the task's semantic-search embedding in the background
 	// (apps/worker/main/embed-task.ts). Cloud-only: self-hosted editions never populate task.embedding, so
 	// recommendations fall back to the local word-overlap heuristic there instead.
-	// Skipped when the org has AI turned off — the embedding sends task text to the AI provider.
+	// Skipped unless the org's plan and AI settings allow it — the embedding sends task text to the AI provider.
 	if (getEditionCapabilities().semanticSearchEnabled) {
 		isTaskEmbeddingAllowedForOrg(orgId)
 			.then((allowed) =>

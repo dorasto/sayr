@@ -327,7 +327,7 @@ export async function updateTaskService(params: UpdateTaskServiceParams) {
 	const descriptionChanged =
 		updates.description !== undefined &&
 		JSON.stringify(updates.description) !== JSON.stringify(existingTask.description);
-	// Skipped when the org has AI turned off — the embedding sends task text to the AI provider.
+	// Skipped unless the org's plan and AI settings allow it — the embedding sends task text to the AI provider.
 	if ((titleChanged || descriptionChanged) && getEditionCapabilities().semanticSearchEnabled) {
 		isTaskEmbeddingAllowedForOrg(orgId)
 			.then((allowed) => (allowed ? enqueue("main", { type: "embed_task", payload: { orgId, taskId } }) : undefined))

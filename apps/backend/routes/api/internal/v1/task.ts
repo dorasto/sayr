@@ -358,7 +358,7 @@ apiRouteAdminProjectTask.post("/public-create", async (c) => {
 	// task always needs its semantic-search embedding generated. Public tasks
 	// were previously missing this entirely, leaving `task.embedding` NULL
 	// until a later edit or manual backfill.
-	// Skipped when the org has AI turned off — the embedding sends task text to the AI provider.
+	// Skipped unless the org's plan and AI settings allow it — the embedding sends task text to the AI provider.
 	if (getEditionCapabilities().semanticSearchEnabled) {
 		isTaskEmbeddingAllowedForOrg(orgId)
 			.then((allowed) =>
