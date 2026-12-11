@@ -3,6 +3,7 @@ import type { RequestyModelId } from "@repo/ai";
 import { recommendationsPrompt } from "@repo/ai-prompts";
 import {
 	db,
+	extractUserMentions,
 	findSimilarTasks,
 	getLabels,
 	getReleases,
@@ -140,23 +141,21 @@ function isPrMergedSignal(item: Awaited<ReturnType<typeof getTaskTimeline>>[numb
  * somewhere but the status hasn't caught up), todo/in-progress → done (the
  * linked PR merged).
  */
-async function computeStatusSuggestion(
-	orgId: string,
-	taskId: string,
-	task: NonNullable<Awaited<ReturnType<typeof getTaskById>>>
-): Promise<RecommendedStatus | null> {
+function computeStatusSuggestion(
+	task: NonNullable<Awaited<ReturnType<typeof getTaskById>>>,
+	timeline: Awaited<ReturnType<typeof getTaskTimeline>>
+): RecommendedStatus | null {
 	const suggestsInProgress = task.status === "backlog" || task.status === "todo";
 	const suggestsDone = task.status === "todo" || task.status === "in-progress";
 	if (!suggestsInProgress && !suggestsDone) return null;
 
 	// Cheap out on the "done" case when the task's directly linked PR is
-	// already known to be merged — no need to touch the timeline at all.
+	// already known to be merged — no need to look at the timeline at all.
 	if (suggestsDone && task.githubPullRequest?.merged) {
 		const pr = task.githubPullRequest;
 		return { value: "done", reason: `Linked PR #${pr.prNumber} ("${pr.title}") was merged` };
 	}
 
-	const timeline = await getTaskTimeline(orgId, taskId);
 	const labelMap = new Map<string, string>();
 	const assigneeMap = new Map<string, string>();
 	// Timeline is oldest → newest; walk newest-first so the reported reason
@@ -247,19 +246,23 @@ recommendationsRoute.post("/", async (c) => {
 	}
 
 	const taskIsClosed = isClosedStatus(task.status);
-	// Someone is already on it: started, finished, assigned, or with a linked PR.
+	// GitHub activity decides the status suggestion and whether work has started (for labels).
+	const timeline = !taskIsClosed && (enabled.status || enabled.labels) ? await getTaskTimeline(orgId, taskId) : [];
+	// Someone is already on it: started, finished, assigned, or with linked GitHub work.
 	const taskIsPickedUp =
 		taskIsClosed ||
 		task.status === "in-progress" ||
 		(task.assignees ?? []).length > 0 ||
-		Boolean(task.githubPullRequest);
+		Boolean(task.githubPullRequest) ||
+		timeline.some(isInProgressSignal);
 
 	const descriptionText = task.description ? extractPlainText(task.description) : "No description provided.";
 
+	const mentionedUserIds = new Set(extractUserMentions(task.description));
 	const taskText = `${task.title ?? ""}\n${descriptionText}`;
 
 	// ---- Status: rule-based, computed independently of the LLM call below ----
-	const statusSuggestion = enabled.status ? await computeStatusSuggestion(orgId, taskId, task) : null;
+	const statusSuggestion = enabled.status ? computeStatusSuggestion(task, timeline) : null;
 
 	// ---- Nearest-neighbor tasks: relation candidates + label/category evidence ----
 	// Computed once, up front — both the relations kind and the evidence lines
@@ -359,7 +362,7 @@ recommendationsRoute.post("/", async (c) => {
 		const existingIds = new Set((task.assignees ?? []).map((a) => a.id));
 		candidateAssignees = (access.org.members ?? [])
 			.filter((m) => !existingIds.has(m.user.id) && m.user.role !== "system")
-			.filter((m) => mentionsPerson(taskText, [m.user.displayName, m.user.name]))
+			.filter((m) => mentionedUserIds.has(m.user.id) || mentionsPerson(taskText, [m.user.displayName, m.user.name]))
 			.map((m) => ({ id: m.user.id, name: m.user.displayName || m.user.name || "Unknown" }));
 		if (candidateAssignees.length > 0) {
 			sections.push(

@@ -11,6 +11,7 @@ export interface PlainTextNode {
 	type?: unknown;
 	text?: string;
 	content?: PlainTextNode[];
+	attrs?: Record<string, unknown>;
 }
 
 /** Block-level node types that should be separated by a space when joined. */
@@ -49,10 +50,14 @@ function isBlock(node: PlainTextNode): boolean {
  * separator so "foo**bar**baz" becomes "foobarbaz". Block-level children
  * (paragraphs, headings, etc.) are separated by a single space so distinct
  * sentences/blocks are not fused together.
+ *
+ * Mentions keep their display text ("@jane", "SAY-12"), which lives in an
+ * attribute, not in a text child.
  */
 export function extractPlainText(node: PlainTextNode): string {
 	if (!node || typeof node !== "object") return "";
 	if (node.type === "text" && typeof node.text === "string") return node.text;
+	if (node.type === "mention") return typeof node.attrs?.value === "string" ? node.attrs.value : "";
 	if (!Array.isArray(node.content)) return "";
 
 	let result = "";

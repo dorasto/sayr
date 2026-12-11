@@ -77,6 +77,20 @@ describe("Sayr.me.createTask private support check", () => {
         }
     });
 
+    it("sends the task to the server it checked, even if the base URL changes meanwhile", async () => {
+        const urls: string[] = [];
+        Sayr.client.setBaseUrl("https://checked.test");
+        globalThis.fetch = (async (url: string | URL | Request) => {
+            urls.push(String(url));
+            if (!String(url).endsWith("/openapi.json")) return Response.json({ success: true, data: { id: "t1" } });
+            Sayr.client.setBaseUrl("https://other.test");
+            const content = { "application/json": { schema: { properties: { visible: {} } } } };
+            return Response.json({ paths: { "/me/task": { post: { requestBody: { content } } } } });
+        }) as typeof fetch;
+        expect((await Sayr.me.createTask(input)).success).toBe(true);
+        expect(urls).toEqual(["https://checked.test/v1/openapi.json", "https://checked.test/v1/me/task"]);
+    });
+
     it("still creates public tasks on an older server", async () => {
         const paths = mockServer("https://old.test", ["title"]);
         expect((await Sayr.me.createTask({ ...input, visible: "public" })).success).toBe(true);

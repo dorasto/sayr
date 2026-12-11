@@ -15,6 +15,8 @@ export function useRelease(slug?: string, releaseSlug?: string, eventsUrl?: stri
     const [error, setError] = useState<string | null>(null);
 
     const mountedRef = useRef(true);
+    // Only the latest request may update state: an older response can arrive after a newer one.
+    const latestRequestRef = useRef(0);
 
     useEffect(() => {
         return () => {
@@ -28,9 +30,10 @@ export function useRelease(slug?: string, releaseSlug?: string, eventsUrl?: stri
         setLoading(true);
         setError(null);
 
+        const requestId = ++latestRequestRef.current;
         const res = await Sayr.org.release.get(slug, releaseSlug);
 
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || requestId !== latestRequestRef.current) return;
 
         if (!res.success) {
             setError(res.error);

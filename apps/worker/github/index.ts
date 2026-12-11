@@ -1,9 +1,9 @@
 import { Octokit } from "@octokit/rest";
-import { db } from "@repo/database";
+import { db, schema } from "@repo/database";
 import { createTraceAsync } from "@repo/opentelemetry/trace";
 import type { JobGroups } from "@repo/queue";
 import { getInstallationToken } from "@repo/util/github/auth";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { postSayrComment } from "./comment";
 import { handleBlockKeyword, handleCloseKeyword, handleLinkKeyword, type KeywordContext } from "./keywordActions";
 import { extractSayrKeywords } from "./keywords";
@@ -130,7 +130,8 @@ export async function postGithubComment(ctx: Omit<KeywordContext, "taskKey" | "m
 
 export async function handleComment(job: JobGroups["github"] & { type: "issue_comment" }) {
 	const traceAsync = createTraceAsync();
-	const { owner, organizationId, number, repo, commentId, commentBody, user, userId, repo_private } = job.payload;
+	const { owner, organizationId, number, repo, repoId, commentId, commentBody, user, userId, repo_private } =
+		job.payload;
 
 	// --------------------
 	// Sanitize content (no uploads)
@@ -144,11 +145,28 @@ export async function handleComment(job: JobGroups["github"] & { type: "issue_co
 	// --------------------
 	// Find linked Sayr task
 	// --------------------
+	// Issue and PR numbers repeat across an organization's repositories, so the repository has to match too.
+	// One repository can have several rows: it's connected once per category.
+	const repositories = await db.query.githubRepository.findMany({
+		where: and(
+			eq(schema.githubRepository.organizationId, organizationId || ""),
+			eq(schema.githubRepository.repoId, repoId)
+		),
+		columns: { id: true },
+	});
+	const repositoryIds = repositories.map((repository) => repository.id);
+	if (repositoryIds.length === 0) return;
+
 	const githubIssue = await traceAsync(
 		"github.issue.link.lookup",
 		() =>
 			db.query.githubIssue.findFirst({
-				where: (gi) => and(eq(gi.organizationId, organizationId || ""), eq(gi.issueNumber, number)),
+				where: (gi) =>
+					and(
+						eq(gi.organizationId, organizationId || ""),
+						inArray(gi.repositoryId, repositoryIds),
+						eq(gi.issueNumber, number)
+					),
 				with: { task: true },
 			}),
 		{
@@ -162,7 +180,12 @@ export async function handleComment(job: JobGroups["github"] & { type: "issue_co
 			"github.pull_request.lookup",
 			() =>
 				db.query.githubPullRequest.findFirst({
-					where: (gi) => and(eq(gi.organizationId, organizationId || ""), eq(gi.prNumber, number)),
+					where: (gi) =>
+						and(
+							eq(gi.organizationId, organizationId || ""),
+							inArray(gi.repositoryId, repositoryIds),
+							eq(gi.prNumber, number)
+						),
 					with: { task: true },
 				}),
 			{

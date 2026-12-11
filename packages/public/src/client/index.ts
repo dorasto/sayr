@@ -8,6 +8,8 @@ export type RequestOptions = {
     headers?: Record<string, string>;
     body?: Record<string, string>;
     signal?: AbortSignal;
+    /** Sends this request to another server than the one set with `setBaseUrl`. @since v1.2.0 */
+    baseUrl?: string;
 };
 
 export interface ApiResult<T> {
@@ -86,7 +88,7 @@ export async function request<T>(
     try {
         url = path.startsWith("http")
             ? path
-            : `${config.baseUrl}${path}`;
+            : `${opts.baseUrl ?? config.baseUrl}${path}`;
     } catch (err) {
         throw err;
     }

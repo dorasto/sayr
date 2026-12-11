@@ -101,8 +101,7 @@ const privateTaskServers = new Set<string>();
  * Throws unless the server can create private tasks. Older servers ignore `visible` and make every task public, so this
  * is settled before sending one, from the API spec each server publishes. Asked once per server.
  */
-async function assertPrivateTasksSupported(opts?: RequestOptions): Promise<void> {
-    const baseUrl = getBaseUrl();
+async function assertPrivateTasksSupported(baseUrl: string, opts?: RequestOptions): Promise<void> {
     if (privateTaskServers.has(baseUrl)) return;
 
     let fields: object | undefined;
@@ -182,9 +181,12 @@ export default {
         opts?: RequestOptions,
     ): Promise<ApiResult<TaskCreated>> {
         try {
-            if (body.visible !== "public") await assertPrivateTasksSupported(opts);
+            // Fixed up front, so the task goes to the server that was checked even if `setBaseUrl` is called meanwhile.
+            const baseUrl = opts?.baseUrl ?? getBaseUrl();
+            if (body.visible !== "public") await assertPrivateTasksSupported(baseUrl, opts);
             const r = await request<ApiSuccess<TaskCreated>>("/v1/me/task", {
                 ...opts,
+                baseUrl,
                 method: "POST",
                 body: body as any,
             });

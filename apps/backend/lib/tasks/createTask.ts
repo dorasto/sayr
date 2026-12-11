@@ -309,7 +309,10 @@ export async function createTaskService(params: CreateTaskServiceParams) {
 			if (linkedTask) {
 				const update = { type: "UPDATE_TASK" as ServerEventBaseMessage["type"], data: linkedTask };
 				sseBroadcastToRoom(orgId, `tasks;task:${task.id}`, update, undefined, true);
-				sseBroadcastPublic(orgId, { ...update, data: toPublicTask(linkedTask) });
+				// Checked again: it may have been made private while GitHub was responding.
+				if (linkedTask.visible === "public") {
+					sseBroadcastPublic(orgId, { ...update, data: toPublicTask(linkedTask) });
+				}
 			}
 		} catch (err) {
 			// The task already exists: failing the request here would make callers retry and create a duplicate.
