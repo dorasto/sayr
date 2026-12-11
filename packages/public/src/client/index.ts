@@ -61,6 +61,10 @@ export function setBaseUrl(url: string) {
     config.baseUrl = url.replace(/\/$/, "");
 }
 
+export function getBaseUrl() {
+    return config.baseUrl;
+}
+
 export function setHooks(h: Hooks) {
     Object.assign(hooks, h);
 }

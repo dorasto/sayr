@@ -369,8 +369,8 @@ If the organization's public page is turned off, the task is created as private 
 > default, whichever SDK version you use. To keep creating public tasks, upgrade to 1.2 (earlier types
 > don't have the field) and pass `visible: "public"`.
 >
-> **Self-hosting?** Servers older than 0.10.0 ignore `visible` and create every task as public, so
-> upgrade the server before relying on private tasks.
+> **Self-hosting?** Servers older than 0.10.0 can only create public tasks. For those, `createTask`
+> returns an error and creates nothing unless you pass `visible: "public"`.
 
 ---
 
