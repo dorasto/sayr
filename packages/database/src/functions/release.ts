@@ -498,6 +498,37 @@ export async function getReleaseLabels(releaseId: string): Promise<schema.labelT
 	return assignments.map((a) => a.label);
 }
 
+/**
+ * The labels of several releases in one query, keyed by release id. Includes private labels, so filter them out
+ * before sending the result to anonymous callers. Releases without labels are absent from the map.
+ *
+ * @param orgId - Only labels and assignments of this organization are returned
+ * @param releaseIds - The releases to load labels for
+ */
+export async function getLabelsForReleases(
+	orgId: string,
+	releaseIds: string[]
+): Promise<Map<string, schema.labelType[]>> {
+	const labelsByRelease = new Map<string, schema.labelType[]>();
+	if (releaseIds.length === 0) return labelsByRelease;
+
+	const assignments = await db.query.releaseLabelAssignment.findMany({
+		where: and(
+			eq(schema.releaseLabelAssignment.organizationId, orgId),
+			inArray(schema.releaseLabelAssignment.releaseId, releaseIds)
+		),
+		with: { label: true },
+	});
+	for (const { releaseId, label } of assignments) {
+		if (label.organizationId !== orgId) continue;
+		const labels = labelsByRelease.get(releaseId);
+		if (labels) labels.push(label);
+		else labelsByRelease.set(releaseId, [label]);
+	}
+	for (const labels of labelsByRelease.values()) labels.sort((a, b) => a.name.localeCompare(b.name));
+	return labelsByRelease;
+}
+
 // ─── Release Status Updates ───────────────────────────────────────────────────
 
 export async function createReleaseStatusUpdate(data: {

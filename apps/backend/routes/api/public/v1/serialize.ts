@@ -70,13 +70,15 @@ export function toPublicApiTask(task: PublicTaskSource, orgSlug: string) {
 
 /**
  * A release as the public release endpoints return it: the release row (linked pull requests, when loaded, without
- * their `body`), its description rendered to HTML and Markdown (`""` when unset), and its public portal URL.
+ * their `body`), its description rendered to HTML and Markdown (`""` when unset), its public labels (pass all of
+ * them: private ones are dropped here) and its public portal URL.
  */
 export function toPublicApiRelease<
 	T extends Pick<schema.releaseType, "slug" | "description"> & { githubPullRequests?: schema.githubPullRequestType[] },
->(release: T, orgSlug: string) {
+>(release: T, orgSlug: string, labels: schema.labelType[]) {
 	return {
 		...toPublicRelease(release),
+		labels: labels.filter((label) => label.visible === "public"),
 		descriptionHtml: release.description ? prosekitJSONToHTML(release.description) : "",
 		descriptionMarkdown: release.description ? prosekitJSONToMarkdown(release.description) : "",
 		url: publicReleaseUrl(orgSlug, release.slug),

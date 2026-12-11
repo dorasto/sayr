@@ -67,8 +67,8 @@ Either way it also suggests `sayr config set-org <slug>`, which makes that organ
 `sayr task create` with no title asks for:
 
 1. The **title**, which can't be empty
-2. Which **optional details** to add, from Description, Status, Priority, Category, and Release. Nothing is ticked by default, so pressing Enter skips them, and any detail you already passed as a flag isn't offered
-3. A value for each detail you ticked: the description as a line of Markdown, status and priority from a list, and category and release from your organization's own lists. If the organization has none, the CLI says so and skips that detail
+2. Which **optional details** to add, from Description, Status, Priority, Category, Release, and Visibility. Nothing is ticked by default, so pressing Enter skips them, and any detail you already passed as a flag isn't offered
+3. A value for each detail you ticked: the description as a line of Markdown, status, priority, and visibility from a list, and category and release from your organization's own lists. If the organization has none, the CLI says so and skips that detail
 
 It then creates the task with the same request as `sayr task create <title>` plus those flags.
 

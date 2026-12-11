@@ -105,21 +105,26 @@ describe("toPublicApiRelease", () => {
 	};
 
 	it("blanks linked pull request bodies", () => {
-		expect(toPublicApiRelease(release, "doras").githubPullRequests[0]?.body).toBeNull();
+		expect(toPublicApiRelease(release, "doras", []).githubPullRequests[0]?.body).toBeNull();
+	});
+
+	it("only includes public labels", () => {
+		const labels = [label("backend", "public"), label("secret", "private")];
+		expect(toPublicApiRelease(release, "doras", labels).labels.map((l) => l.name)).toEqual(["backend"]);
 	});
 
 	it("links the release's portal page with an encoded slug", () => {
-		expect(toPublicApiRelease(release, "doras").url).toBe("https://doras.sayr.io/releases/v3%20beta");
+		expect(toPublicApiRelease(release, "doras", []).url).toBe("https://doras.sayr.io/releases/v3%20beta");
 	});
 
 	it("renders the description to HTML and Markdown", () => {
-		const out = toPublicApiRelease(release, "doras");
+		const out = toPublicApiRelease(release, "doras", []);
 		expect(out.descriptionHtml).toBe("<ul><li><p>Faster</p></li></ul>");
 		expect(out.descriptionMarkdown).toBe("- Faster");
 	});
 
 	it("renders an unset description as empty strings", () => {
-		const out = toPublicApiRelease({ ...release, description: null }, "doras");
+		const out = toPublicApiRelease({ ...release, description: null }, "doras", []);
 		expect(out.descriptionHtml).toBe("");
 		expect(out.descriptionMarkdown).toBe("");
 	});

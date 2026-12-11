@@ -33,6 +33,7 @@ import type { AppEnv } from "@/index";
 import { findClientBysseId, sseBroadcastPublic, sseBroadcastToRoom } from "@/routes/events";
 import type { ServerEventBaseMessage } from "@/routes/events/types";
 import { enforceLimit, traceOrgPermissionCheck } from "@/util";
+import { broadcastReleaseLabelsChanged } from "../../../../lib/releases/broadcast";
 
 export const apiRouteAdminRelease = new Hono<AppEnv>();
 
@@ -566,9 +567,7 @@ apiRouteAdminRelease.post("/:releaseId/labels", async (c) => {
 
 	await addReleaseLabel(releaseId, orgId, labelId);
 
-	const data = { type: "UPDATE_RELEASES" as ServerEventBaseMessage["type"], data: { releaseId } };
-	const found = findClientBysseId(sseClientId);
-	sseBroadcastToRoom(orgId, "releases", data, found?.id);
+	broadcastReleaseLabelsChanged(orgId, releaseId, label.visible, findClientBysseId(sseClientId)?.id);
 
 	return c.json({ success: true });
 });
@@ -586,7 +585,14 @@ apiRouteAdminRelease.delete("/:releaseId/labels/:labelId", async (c) => {
 	const existing = await loadReleaseInOrg(releaseId, orgId);
 	if (!existing) return c.json({ success: false, error: "Release not found" }, 404);
 
+	const label = await getLabel(orgId, labelId);
 	await removeReleaseLabel(releaseId, labelId);
+
+	// Only the public room is told: the request carries no SSE client id, so the tab that made the change can't be
+	// left out of the org room.
+	if (label?.visible === "public") {
+		sseBroadcastPublic(orgId, { type: "UPDATE_RELEASES" as ServerEventBaseMessage["type"], data: { releaseId } });
+	}
 
 	return c.json({ success: true });
 });

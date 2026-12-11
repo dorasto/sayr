@@ -17,7 +17,7 @@ afterEach(() => {
     globalThis.fetch = realFetch;
 });
 
-const release = { id: "r1", slug: "v1", name: "v1", status: "released" } as Release;
+const release = { id: "r1", slug: "v1", name: "v1", status: "released", labels: [{ id: "l1", name: "Backend" }] } as Release;
 const pagination = { page: 1, limit: 10, totalItems: 1, totalPages: 1, hasMore: false };
 
 describe("Sayr.org.release.list", () => {

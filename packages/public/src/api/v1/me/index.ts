@@ -6,6 +6,13 @@ export interface TaskCreated {
     shortId: number;
     title: string;
     orgSlug: string;
+    /**
+     * What the task was stored as: `"private"` even if you asked for `"public"` when the organization's public page
+     * is turned off.
+     *
+     * @since v1.2.0
+     */
+    visible: "public" | "private";
     publicPortalUrl: string;
 }
 
@@ -14,8 +21,24 @@ export interface CreateTaskInput {
     description?: string;
     status?: TaskStatus;
     priority?: TaskPriority;
+    /** Category ID. */
     category?: string;
+    /** Organization slug or ID. */
     orgId: string;
+    /**
+     * Who can see the task. `"private"` (the default) is organization members only; `"public"` is anyone.
+     *
+     * @since v1.2.0
+     */
+    visible?: "public" | "private";
+    /** Release slug or ID to create the task in. @since v1.2.0 */
+    releaseId?: string;
+    /** Creates a subtask of this task: its short ID (e.g. `"123"`) or ID. @since v1.2.0 */
+    parentId?: string;
+    /** Label IDs. Also needs the `content.manageLabels` scope. @since v1.2.0 */
+    labelIds?: string[];
+    /** User IDs of organization members. Also needs the `tasks.assign` scope. @since v1.2.0 */
+    assigneeIds?: string[];
     integration?: {
         id: string;
         name: string;
@@ -116,6 +139,11 @@ export default {
         }
     },
 
+    /**
+     * Creates a task. Tasks are private unless you pass `visible: "public"`.
+     *
+     * @since v1.0.0
+     */
     async createTask(
         body: CreateTaskInput,
         opts?: RequestOptions,

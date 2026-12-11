@@ -95,6 +95,7 @@ The organization step applies to every command that takes `--org`, including rea
 | `task list`                                  | Open tasks only, `--sort mostPopular`, page 1, 30 per page (the maximum)                      |
 | `comment list`                               | 10 per page (maximum 30). `comment replies` is 20 (maximum 50)                                |
 | `releases comment list`                      | 10 per page (maximum 50)                                                                      |
+| `task create --visible`                      | `private`                                                                                     |
 | `labels create --visibility`                 | `public`                                                                                      |
 | `comment create --visibility`                | `public`. The same for `releases comment create` and `releases status-update create`          |
 | `releases create --status`                   | `planned`                                                                                     |
@@ -142,7 +143,7 @@ With `--json` it prints `{ "baseUrl", "defaultOrg", "hasToken" }`. It never incl
 | `categories list`                                        |   yes   |    yes   |         |                      |                                                                                                      |
 | `labels list`                                            |   yes   |    yes   |         |                      |                                                                                                      |
 | `labels create`                                          |   yes   |    yes   |         |                      | `--color`, `--visibility`                                                                            |
-| `task create`                                            |   yes   |    yes   |         |                      | `--description`, `--status`, `--priority`, `--category <category>`, `--release`                      |
+| `task create`                                            |   yes   |    yes   |         |                      | `--description`, `--status`, `--priority`, `--category <category>`, `--release`, `--visible`         |
 | `task list`                                              |   yes   |    yes   |         |          yes         | `-q` / `--query`, `--category <category>`, `--release`, `--include-closed`, `--sort`                 |
 | `task view`                                              |   yes   |    yes   |         |                      |                                                                                                      |
 | `task update`                                            |   yes   |    yes   |         |                      | `--title`, `--description`, `--status`, `--priority`, `--category <category>`, `--release`, `--no-release`, `--visible` |

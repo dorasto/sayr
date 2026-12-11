@@ -1547,43 +1547,69 @@
             "get": {
                 "operationId": "getOrganizationByOrgSlugReleases",
                 "summary": "Get Organization Releases",
-                "description": "Retrieve paginated releases for the specified organization.",
-                "tags": [
-                    "Organization"
-                ],
+                "description": "Retrieve paginated releases for the specified organization. Unlike the tasks list, the releases and the pagination are both inside `data`.",
                 "parameters": [
+                    {
+                        "name": "org_slug",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "status",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "default": "all"
+                        },
+                        "description": "`all`, or one or more comma-separated statuses: `planned`, `in-progress`, `released`, `archived` (e.g. `planned,in-progress,released`)."
+                    },
+                    {
+                        "name": "order",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "asc",
+                                "desc"
+                            ]
+                        },
+                        "description": "Sort by release date (`releasedAt`, else `targetDate`, else `createdAt`). Omitted: upcoming by target date, or for `status=released` newest release first, for `status=archived` most recently updated first."
+                    },
                     {
                         "name": "limit",
                         "in": "query",
+                        "required": false,
                         "schema": {
                             "type": "integer",
                             "minimum": 1,
                             "maximum": 50,
-                            "default": 5
+                            "default": 10
                         },
-                        "description": "Number of items per page"
+                        "description": "Number of releases per page"
                     },
                     {
                         "name": "page",
                         "in": "query",
+                        "required": false,
                         "schema": {
                             "type": "integer",
-                            "minimum": 1
+                            "minimum": 1,
+                            "default": 1
                         },
                         "description": "Page number (starting from 1)"
-                    },
-                    {
-                        "schema": {
-                            "type": "string"
-                        },
-                        "in": "path",
-                        "name": "org_slug",
-                        "required": true
                     }
+                ],
+                "tags": [
+                    "Organization"
                 ],
                 "responses": {
                     "200": {
-                        "description": "Paginated list",
+                        "description": "Success",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1594,189 +1620,215 @@
                                             "const": true
                                         },
                                         "data": {
-                                            "type": "array",
-                                            "items": {
-                                                "type": "object",
-                                                "properties": {
-                                                    "id": {
-                                                        "description": "Release UUID",
-                                                        "type": "string"
-                                                    },
-                                                    "organizationId": {
-                                                        "description": "ID of the organization this release belongs to",
-                                                        "type": "string"
-                                                    },
-                                                    "name": {
-                                                        "description": "Release name",
-                                                        "type": "string"
-                                                    },
-                                                    "slug": {
-                                                        "description": "Release slug used in URLs",
-                                                        "type": "string"
-                                                    },
-                                                    "description": {
-                                                        "description": "Release description in blocknote JSON format",
-                                                        "type": "string"
-                                                    },
-                                                    "descriptionHtml": {
-                                                        "description": "Release description rendered as HTML",
-                                                        "type": "string"
-                                                    },
-                                                    "descriptionMarkdown": {
-                                                        "description": "Release description rendered as Markdown",
-                                                        "type": "string"
-                                                    },
-                                                    "status": {
-                                                        "description": "Release status",
-                                                        "type": "string",
-                                                        "enum": [
-                                                            "planned",
-                                                            "in-progress",
-                                                            "released",
-                                                            "archived"
-                                                        ]
-                                                    },
-                                                    "targetDate": {
-                                                        "description": "Release target date in ISO format",
-                                                        "type": "string"
-                                                    },
-                                                    "releasedAt": {
-                                                        "description": "Release date in ISO format, null if not released yet",
-                                                        "anyOf": [
-                                                            {
-                                                                "type": "string"
-                                                            },
-                                                            {
-                                                                "type": "null"
-                                                            }
-                                                        ]
-                                                    },
-                                                    "color": {
-                                                        "description": "Release color in hsla code",
-                                                        "type": "string"
-                                                    },
-                                                    "icon": {
-                                                        "description": "Release icon URL or identifier",
-                                                        "anyOf": [
-                                                            {
-                                                                "type": "string"
-                                                            },
-                                                            {
-                                                                "type": "null"
-                                                            }
-                                                        ]
-                                                    },
-                                                    "createdBy": {
-                                                        "description": "User who created the release, or null if user data is not available",
-                                                        "anyOf": [
-                                                            {
-                                                                "type": "object",
-                                                                "properties": {
-                                                                    "id": {
-                                                                        "description": "User ID",
-                                                                        "type": "string"
-                                                                    },
-                                                                    "name": {
-                                                                        "description": "User name",
-                                                                        "type": "string"
-                                                                    }
-                                                                },
-                                                                "required": [
-                                                                    "id",
-                                                                    "name"
-                                                                ]
-                                                            },
-                                                            {
-                                                                "type": "null"
-                                                            }
-                                                        ]
-                                                    },
-                                                    "createdAt": {
-                                                        "description": "Release creation timestamp in ISO format",
-                                                        "type": "string"
-                                                    },
-                                                    "updatedAt": {
-                                                        "description": "Release last update timestamp in ISO format",
-                                                        "type": "string"
-                                                    }
-                                                },
-                                                "required": [
-                                                    "id",
-                                                    "organizationId",
-                                                    "name",
-                                                    "slug",
-                                                    "description",
-                                                    "descriptionHtml",
-                                                    "descriptionMarkdown",
-                                                    "status",
-                                                    "targetDate",
-                                                    "releasedAt",
-                                                    "color",
-                                                    "icon",
-                                                    "createdBy",
-                                                    "createdAt",
-                                                    "updatedAt"
-                                                ]
-                                            }
-                                        },
-                                        "pagination": {
                                             "type": "object",
                                             "properties": {
-                                                "limit": {
-                                                    "type": "number"
+                                                "releases": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "id": {
+                                                                "type": "string",
+                                                                "description": "Release UUID"
+                                                            },
+                                                            "organizationId": {
+                                                                "type": "string",
+                                                                "description": "ID of the organization this release belongs to"
+                                                            },
+                                                            "name": {
+                                                                "type": "string",
+                                                                "description": "Release name"
+                                                            },
+                                                            "slug": {
+                                                                "type": "string",
+                                                                "description": "Release slug used in URLs"
+                                                            },
+                                                            "description": {
+                                                                "anyOf": [
+                                                                    {},
+                                                                    {
+                                                                        "type": "null"
+                                                                    }
+                                                                ],
+                                                                "description": "Release description (release notes) in ProseKit JSON format"
+                                                            },
+                                                            "descriptionHtml": {
+                                                                "type": "string",
+                                                                "description": "Release description rendered as HTML, empty without a description"
+                                                            },
+                                                            "descriptionMarkdown": {
+                                                                "type": "string",
+                                                                "description": "Release description rendered as Markdown, empty without a description"
+                                                            },
+                                                            "status": {
+                                                                "type": "string",
+                                                                "enum": [
+                                                                    "planned",
+                                                                    "in-progress",
+                                                                    "released",
+                                                                    "archived"
+                                                                ],
+                                                                "description": "Release status"
+                                                            },
+                                                            "targetDate": {
+                                                                "description": "Release target date in ISO format, null if not set",
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "releasedAt": {
+                                                                "description": "Release date in ISO format, null if not released yet",
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "color": {
+                                                                "description": "Release color in hsla code",
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "icon": {
+                                                                "description": "Release icon identifier",
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "labels": {
+                                                                "type": "array",
+                                                                "items": {
+                                                                    "type": "object",
+                                                                    "properties": {
+                                                                        "id": {
+                                                                            "type": "string",
+                                                                            "description": "Label UUID"
+                                                                        },
+                                                                        "organizationId": {
+                                                                            "type": "string",
+                                                                            "description": "ID of the organization this label belongs to"
+                                                                        },
+                                                                        "name": {
+                                                                            "type": "string",
+                                                                            "description": "Label name"
+                                                                        },
+                                                                        "color": {
+                                                                            "type": "string",
+                                                                            "description": "Label color in hsla code"
+                                                                        },
+                                                                        "visible": {
+                                                                            "type": "string",
+                                                                            "enum": [
+                                                                                "public",
+                                                                                "private"
+                                                                            ],
+                                                                            "description": "Label visibility"
+                                                                        },
+                                                                        "createdAt": {
+                                                                            "type": "string",
+                                                                            "description": "Label creation timestamp in ISO format"
+                                                                        }
+                                                                    },
+                                                                    "required": [
+                                                                        "id",
+                                                                        "organizationId",
+                                                                        "name",
+                                                                        "color",
+                                                                        "visible",
+                                                                        "createdAt"
+                                                                    ]
+                                                                },
+                                                                "description": "Public labels on the release, by name"
+                                                            },
+                                                            "leadId": {
+                                                                "description": "User ID of the release lead, null if not set",
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "createdBy": {
+                                                                "description": "User ID of the release's creator, null if the user was deleted",
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "createdAt": {
+                                                                "type": "string",
+                                                                "description": "Release creation timestamp in ISO format"
+                                                            },
+                                                            "updatedAt": {
+                                                                "type": "string",
+                                                                "description": "Release last update timestamp in ISO format"
+                                                            },
+                                                            "url": {
+                                                                "type": "string",
+                                                                "description": "URL of the release's page on the organization's public portal"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "id",
+                                                            "organizationId",
+                                                            "name",
+                                                            "slug",
+                                                            "description",
+                                                            "descriptionHtml",
+                                                            "descriptionMarkdown",
+                                                            "status",
+                                                            "targetDate",
+                                                            "releasedAt",
+                                                            "color",
+                                                            "icon",
+                                                            "labels",
+                                                            "leadId",
+                                                            "createdBy",
+                                                            "createdAt",
+                                                            "updatedAt",
+                                                            "url"
+                                                        ]
+                                                    }
                                                 },
-                                                "page": {
-                                                    "type": "number"
-                                                },
-                                                "totalPages": {
-                                                    "type": "number"
-                                                },
-                                                "totalItems": {
-                                                    "type": "number"
-                                                },
-                                                "hasMore": {
-                                                    "type": "boolean"
+                                                "pagination": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "page": {
+                                                            "type": "number"
+                                                        },
+                                                        "limit": {
+                                                            "type": "number"
+                                                        },
+                                                        "totalItems": {
+                                                            "type": "number"
+                                                        },
+                                                        "totalPages": {
+                                                            "type": "number"
+                                                        },
+                                                        "hasMore": {
+                                                            "type": "boolean"
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "page",
+                                                        "limit",
+                                                        "totalItems",
+                                                        "totalPages",
+                                                        "hasMore"
+                                                    ]
                                                 }
                                             },
                                             "required": [
-                                                "limit",
-                                                "page",
-                                                "totalPages",
-                                                "totalItems",
-                                                "hasMore"
+                                                "releases",
+                                                "pagination"
                                             ]
                                         }
                                     },
                                     "required": [
                                         "success",
-                                        "data",
-                                        "pagination"
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "400": {
-                        "description": "Invalid pagination parameters",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean",
-                                            "const": false
-                                        },
-                                        "error": {
-                                            "type": "string"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "error"
+                                        "data"
                                     ]
                                 }
                             }
@@ -1784,32 +1836,6 @@
                     },
                     "404": {
                         "description": "Not found",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean",
-                                            "const": false
-                                        },
-                                        "error": {
-                                            "type": "string"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "error"
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "description": "Server error",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1841,7 +1867,7 @@
             "get": {
                 "operationId": "getOrganizationByOrgSlugReleasesByReleaseSlug",
                 "summary": "Get Release",
-                "description": "Retrieve the specified release for the organization.",
+                "description": "Retrieve the specified release for the organization, with its public tasks.",
                 "tags": [
                     "Organization"
                 ],
@@ -1861,105 +1887,236 @@
                                             "type": "object",
                                             "properties": {
                                                 "id": {
-                                                    "description": "Release UUID",
-                                                    "type": "string"
+                                                    "type": "string",
+                                                    "description": "Release UUID"
                                                 },
                                                 "organizationId": {
-                                                    "description": "ID of the organization this release belongs to",
-                                                    "type": "string"
+                                                    "type": "string",
+                                                    "description": "ID of the organization this release belongs to"
                                                 },
                                                 "name": {
-                                                    "description": "Release name",
-                                                    "type": "string"
+                                                    "type": "string",
+                                                    "description": "Release name"
                                                 },
                                                 "slug": {
-                                                    "description": "Release slug used in URLs",
-                                                    "type": "string"
+                                                    "type": "string",
+                                                    "description": "Release slug used in URLs"
                                                 },
                                                 "description": {
-                                                    "description": "Release description in blocknote JSON format",
-                                                    "type": "string"
+                                                    "anyOf": [
+                                                        {},
+                                                        {
+                                                            "type": "null"
+                                                        }
+                                                    ],
+                                                    "description": "Release description (release notes) in ProseKit JSON format"
                                                 },
                                                 "descriptionHtml": {
-                                                    "description": "Release description rendered as HTML",
-                                                    "type": "string"
+                                                    "type": "string",
+                                                    "description": "Release description rendered as HTML, empty without a description"
                                                 },
                                                 "descriptionMarkdown": {
-                                                    "description": "Release description rendered as Markdown",
-                                                    "type": "string"
+                                                    "type": "string",
+                                                    "description": "Release description rendered as Markdown, empty without a description"
                                                 },
                                                 "status": {
-                                                    "description": "Release status",
                                                     "type": "string",
                                                     "enum": [
                                                         "planned",
                                                         "in-progress",
                                                         "released",
                                                         "archived"
-                                                    ]
+                                                    ],
+                                                    "description": "Release status"
                                                 },
                                                 "targetDate": {
-                                                    "description": "Release target date in ISO format",
-                                                    "type": "string"
+                                                    "description": "Release target date in ISO format, null if not set",
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
                                                 },
                                                 "releasedAt": {
                                                     "description": "Release date in ISO format, null if not released yet",
-                                                    "anyOf": [
-                                                        {
-                                                            "type": "string"
-                                                        },
-                                                        {
-                                                            "type": "null"
-                                                        }
+                                                    "type": [
+                                                        "string",
+                                                        "null"
                                                     ]
                                                 },
                                                 "color": {
                                                     "description": "Release color in hsla code",
-                                                    "type": "string"
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
                                                 },
                                                 "icon": {
-                                                    "description": "Release icon URL or identifier",
-                                                    "anyOf": [
-                                                        {
-                                                            "type": "string"
+                                                    "description": "Release icon identifier",
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "labels": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "id": {
+                                                                "type": "string",
+                                                                "description": "Label UUID"
+                                                            },
+                                                            "organizationId": {
+                                                                "type": "string",
+                                                                "description": "ID of the organization this label belongs to"
+                                                            },
+                                                            "name": {
+                                                                "type": "string",
+                                                                "description": "Label name"
+                                                            },
+                                                            "color": {
+                                                                "type": "string",
+                                                                "description": "Label color in hsla code"
+                                                            },
+                                                            "visible": {
+                                                                "type": "string",
+                                                                "enum": [
+                                                                    "public",
+                                                                    "private"
+                                                                ],
+                                                                "description": "Label visibility"
+                                                            },
+                                                            "createdAt": {
+                                                                "type": "string",
+                                                                "description": "Label creation timestamp in ISO format"
+                                                            }
                                                         },
-                                                        {
-                                                            "type": "null"
-                                                        }
+                                                        "required": [
+                                                            "id",
+                                                            "organizationId",
+                                                            "name",
+                                                            "color",
+                                                            "visible",
+                                                            "createdAt"
+                                                        ]
+                                                    },
+                                                    "description": "Public labels on the release, by name"
+                                                },
+                                                "leadId": {
+                                                    "description": "User ID of the release lead, null if not set",
+                                                    "type": [
+                                                        "string",
+                                                        "null"
                                                     ]
                                                 },
                                                 "createdBy": {
-                                                    "description": "User who created the release, or null if user data is not available",
-                                                    "anyOf": [
-                                                        {
-                                                            "type": "object",
-                                                            "properties": {
-                                                                "id": {
-                                                                    "description": "User ID",
-                                                                    "type": "string"
-                                                                },
-                                                                "name": {
-                                                                    "description": "User name",
-                                                                    "type": "string"
-                                                                }
-                                                            },
-                                                            "required": [
-                                                                "id",
-                                                                "name"
-                                                            ]
-                                                        },
-                                                        {
-                                                            "type": "null"
-                                                        }
+                                                    "description": "User ID of the release's creator, null if the user was deleted",
+                                                    "type": [
+                                                        "string",
+                                                        "null"
                                                     ]
                                                 },
                                                 "createdAt": {
-                                                    "description": "Release creation timestamp in ISO format",
-                                                    "type": "string"
+                                                    "type": "string",
+                                                    "description": "Release creation timestamp in ISO format"
                                                 },
                                                 "updatedAt": {
-                                                    "description": "Release last update timestamp in ISO format",
-                                                    "type": "string"
+                                                    "type": "string",
+                                                    "description": "Release last update timestamp in ISO format"
+                                                },
+                                                "url": {
+                                                    "type": "string",
+                                                    "description": "URL of the release's page on the organization's public portal"
+                                                },
+                                                "githubPullRequests": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "id": {
+                                                                "type": "string"
+                                                            },
+                                                            "repositoryId": {
+                                                                "type": "string"
+                                                            },
+                                                            "organizationId": {
+                                                                "type": "string"
+                                                            },
+                                                            "taskId": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "releaseId": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "prNumber": {
+                                                                "type": "number"
+                                                            },
+                                                            "prUrl": {
+                                                                "type": "string"
+                                                            },
+                                                            "title": {
+                                                                "type": "string"
+                                                            },
+                                                            "body": {
+                                                                "type": "null",
+                                                                "description": "Always null on the public API"
+                                                            },
+                                                            "headSha": {
+                                                                "type": "string"
+                                                            },
+                                                            "baseBranch": {
+                                                                "type": "string"
+                                                            },
+                                                            "headBranch": {
+                                                                "type": "string"
+                                                            },
+                                                            "state": {
+                                                                "type": "string",
+                                                                "description": "open | closed"
+                                                            },
+                                                            "merged": {
+                                                                "type": "boolean"
+                                                            },
+                                                            "mergeCommitSha": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "createdAt": {
+                                                                "type": "string"
+                                                            },
+                                                            "updatedAt": {
+                                                                "type": "string"
+                                                            }
+                                                        },
+                                                        "required": [
+                                                            "id",
+                                                            "repositoryId",
+                                                            "organizationId",
+                                                            "taskId",
+                                                            "releaseId",
+                                                            "prNumber",
+                                                            "prUrl",
+                                                            "title",
+                                                            "body",
+                                                            "headSha",
+                                                            "baseBranch",
+                                                            "headBranch",
+                                                            "state",
+                                                            "merged",
+                                                            "mergeCommitSha",
+                                                            "createdAt",
+                                                            "updatedAt"
+                                                        ]
+                                                    },
+                                                    "description": "GitHub pull requests linked to the release"
                                                 },
                                                 "tasks": {
                                                     "type": "array",
@@ -1967,53 +2124,57 @@
                                                         "type": "object",
                                                         "properties": {
                                                             "id": {
-                                                                "description": "Task UUID",
-                                                                "type": "string"
+                                                                "type": "string",
+                                                                "description": "Task UUID"
                                                             },
                                                             "organizationId": {
-                                                                "description": "ID of the organization this task belongs to",
-                                                                "type": "string"
+                                                                "type": "string",
+                                                                "description": "ID of the organization this task belongs to"
                                                             },
                                                             "shortId": {
-                                                                "description": "Short numeric ID unique within the organization",
-                                                                "type": "number"
+                                                                "type": "number",
+                                                                "description": "Short numeric ID unique within the organization"
                                                             },
                                                             "visible": {
-                                                                "description": "Task visibility",
                                                                 "type": "string",
                                                                 "enum": [
                                                                     "public"
-                                                                ]
+                                                                ],
+                                                                "description": "Task visibility"
                                                             },
                                                             "createdAt": {
-                                                                "description": "Task creation timestamp in ISO format",
-                                                                "type": "string"
+                                                                "type": "string",
+                                                                "description": "Task creation timestamp in ISO format"
                                                             },
                                                             "updatedAt": {
-                                                                "description": "Task last update timestamp in ISO format",
-                                                                "type": "string"
+                                                                "type": "string",
+                                                                "description": "Task last update timestamp in ISO format"
                                                             },
                                                             "title": {
-                                                                "description": "Task title",
-                                                                "type": "string"
+                                                                "type": "string",
+                                                                "description": "Task title"
                                                             },
                                                             "description": {
-                                                                "description": "Task description in blocknote JSON format",
-                                                                "type": "string"
+                                                                "anyOf": [
+                                                                    {},
+                                                                    {
+                                                                        "type": "null"
+                                                                    }
+                                                                ],
+                                                                "description": "Task description in ProseKit JSON format"
                                                             },
                                                             "status": {
-                                                                "description": "Task status",
                                                                 "type": "string",
                                                                 "enum": [
                                                                     "backlog",
                                                                     "todo",
                                                                     "in-progress",
                                                                     "done",
-                                                                    "cancelled"
-                                                                ]
+                                                                    "canceled"
+                                                                ],
+                                                                "description": "Task status"
                                                             },
                                                             "priority": {
-                                                                "description": "Task priority",
                                                                 "type": "string",
                                                                 "enum": [
                                                                     "none",
@@ -2021,42 +2182,34 @@
                                                                     "medium",
                                                                     "high",
                                                                     "urgent"
-                                                                ]
+                                                                ],
+                                                                "description": "Task priority"
                                                             },
                                                             "createdBy": {
-                                                                "description": "User who created the task",
                                                                 "anyOf": [
                                                                     {
                                                                         "type": "object",
                                                                         "properties": {
                                                                             "id": {
-                                                                                "description": "User ID",
-                                                                                "type": "string"
+                                                                                "type": "string",
+                                                                                "description": "User ID"
                                                                             },
                                                                             "name": {
-                                                                                "description": "User name",
-                                                                                "type": "string"
+                                                                                "type": "string",
+                                                                                "description": "User name"
                                                                             },
                                                                             "displayName": {
                                                                                 "description": "User display name",
-                                                                                "anyOf": [
-                                                                                    {
-                                                                                        "type": "string"
-                                                                                    },
-                                                                                    {
-                                                                                        "type": "null"
-                                                                                    }
+                                                                                "type": [
+                                                                                    "string",
+                                                                                    "null"
                                                                                 ]
                                                                             },
                                                                             "image": {
                                                                                 "description": "User avatar URL",
-                                                                                "anyOf": [
-                                                                                    {
-                                                                                        "type": "string"
-                                                                                    },
-                                                                                    {
-                                                                                        "type": "null"
-                                                                                    }
+                                                                                "type": [
+                                                                                    "string",
+                                                                                    "null"
                                                                                 ]
                                                                             }
                                                                         },
@@ -2070,44 +2223,40 @@
                                                                     {
                                                                         "type": "null"
                                                                     }
-                                                                ]
+                                                                ],
+                                                                "description": "User who created the task"
                                                             },
                                                             "category": {
-                                                                "description": "Category associated with the task",
                                                                 "anyOf": [
                                                                     {
                                                                         "type": "object",
                                                                         "properties": {
                                                                             "id": {
-                                                                                "description": "Category UUID",
-                                                                                "type": "string"
+                                                                                "type": "string",
+                                                                                "description": "Category UUID"
                                                                             },
                                                                             "organizationId": {
-                                                                                "description": "ID of the organization this category belongs to",
-                                                                                "type": "string"
+                                                                                "type": "string",
+                                                                                "description": "ID of the organization this category belongs to"
                                                                             },
                                                                             "name": {
-                                                                                "description": "Category name",
-                                                                                "type": "string"
+                                                                                "type": "string",
+                                                                                "description": "Category name"
                                                                             },
                                                                             "color": {
-                                                                                "description": "Category color in hsla code",
-                                                                                "type": "string"
+                                                                                "type": "string",
+                                                                                "description": "Category color in hsla code"
                                                                             },
                                                                             "icon": {
                                                                                 "description": "Category icon URL or identifier",
-                                                                                "anyOf": [
-                                                                                    {
-                                                                                        "type": "string"
-                                                                                    },
-                                                                                    {
-                                                                                        "type": "null"
-                                                                                    }
+                                                                                "type": [
+                                                                                    "string",
+                                                                                    "null"
                                                                                 ]
                                                                             },
                                                                             "createdAt": {
-                                                                                "description": "Category creation timestamp in ISO format",
-                                                                                "type": "string"
+                                                                                "type": "string",
+                                                                                "description": "Category creation timestamp in ISO format"
                                                                             }
                                                                         },
                                                                         "required": [
@@ -2122,41 +2271,41 @@
                                                                     {
                                                                         "type": "null"
                                                                     }
-                                                                ]
+                                                                ],
+                                                                "description": "Category associated with the task"
                                                             },
                                                             "labels": {
-                                                                "description": "List of labels associated with the task",
                                                                 "type": "array",
                                                                 "items": {
                                                                     "type": "object",
                                                                     "properties": {
                                                                         "id": {
-                                                                            "description": "Label UUID",
-                                                                            "type": "string"
+                                                                            "type": "string",
+                                                                            "description": "Label UUID"
                                                                         },
                                                                         "organizationId": {
-                                                                            "description": "ID of the organization this label belongs to",
-                                                                            "type": "string"
+                                                                            "type": "string",
+                                                                            "description": "ID of the organization this label belongs to"
                                                                         },
                                                                         "name": {
-                                                                            "description": "Label name",
-                                                                            "type": "string"
+                                                                            "type": "string",
+                                                                            "description": "Label name"
                                                                         },
                                                                         "color": {
-                                                                            "description": "Label color in hsla code",
-                                                                            "type": "string"
+                                                                            "type": "string",
+                                                                            "description": "Label color in hsla code"
                                                                         },
                                                                         "visible": {
-                                                                            "description": "Label visibility",
                                                                             "type": "string",
                                                                             "enum": [
                                                                                 "public",
                                                                                 "private"
-                                                                            ]
+                                                                            ],
+                                                                            "description": "Label visibility"
                                                                         },
                                                                         "createdAt": {
-                                                                            "description": "Label creation timestamp in ISO format",
-                                                                            "type": "string"
+                                                                            "type": "string",
+                                                                            "description": "Label creation timestamp in ISO format"
                                                                         }
                                                                     },
                                                                     "required": [
@@ -2167,41 +2316,80 @@
                                                                         "visible",
                                                                         "createdAt"
                                                                     ]
-                                                                }
+                                                                },
+                                                                "description": "Public labels associated with the task"
                                                             },
                                                             "releaseId": {
                                                                 "description": "ID of the release this task is associated with",
-                                                                "anyOf": [
-                                                                    {
-                                                                        "type": "string"
-                                                                    },
-                                                                    {
-                                                                        "type": "null"
-                                                                    }
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
                                                                 ]
                                                             },
                                                             "voteCount": {
-                                                                "description": "Number of votes the task has received",
-                                                                "type": "number"
+                                                                "type": "number",
+                                                                "description": "Number of votes the task has received"
                                                             },
                                                             "parentId": {
                                                                 "description": "ID of the parent task if this is a subtask",
-                                                                "anyOf": [
-                                                                    {
-                                                                        "type": "string"
-                                                                    },
-                                                                    {
-                                                                        "type": "null"
-                                                                    }
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
                                                                 ]
                                                             },
                                                             "descriptionHtml": {
-                                                                "description": "Task description rendered as HTML",
-                                                                "type": "string"
+                                                                "description": "Task description rendered as HTML, null without a description",
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
                                                             },
                                                             "descriptionMarkdown": {
-                                                                "description": "Task description rendered as Markdown",
-                                                                "type": "string"
+                                                                "description": "Task description rendered as Markdown, null without a description",
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "url": {
+                                                                "type": "string",
+                                                                "description": "URL of the task's page on the organization's public portal"
+                                                            },
+                                                            "assignees": {
+                                                                "type": "array",
+                                                                "items": {
+                                                                    "type": "object",
+                                                                    "properties": {
+                                                                        "id": {
+                                                                            "type": "string",
+                                                                            "description": "User ID"
+                                                                        },
+                                                                        "name": {
+                                                                            "type": "string",
+                                                                            "description": "User name"
+                                                                        },
+                                                                        "displayName": {
+                                                                            "description": "User display name",
+                                                                            "type": [
+                                                                                "string",
+                                                                                "null"
+                                                                            ]
+                                                                        },
+                                                                        "image": {
+                                                                            "description": "User avatar URL",
+                                                                            "type": [
+                                                                                "string",
+                                                                                "null"
+                                                                            ]
+                                                                        }
+                                                                    },
+                                                                    "required": [
+                                                                        "id",
+                                                                        "name",
+                                                                        "displayName",
+                                                                        "image"
+                                                                    ]
+                                                                }
                                                             }
                                                         },
                                                         "required": [
@@ -2222,9 +2410,12 @@
                                                             "voteCount",
                                                             "parentId",
                                                             "descriptionHtml",
-                                                            "descriptionMarkdown"
+                                                            "descriptionMarkdown",
+                                                            "url",
+                                                            "assignees"
                                                         ]
-                                                    }
+                                                    },
+                                                    "description": "The release's public tasks, by short ID"
                                                 }
                                             },
                                             "required": [
@@ -2240,9 +2431,13 @@
                                                 "releasedAt",
                                                 "color",
                                                 "icon",
+                                                "labels",
+                                                "leadId",
                                                 "createdBy",
                                                 "createdAt",
                                                 "updatedAt",
+                                                "url",
+                                                "githubPullRequests",
                                                 "tasks"
                                             ]
                                         }
@@ -3481,7 +3676,7 @@
             "post": {
                 "operationId": "postMeTask",
                 "summary": "Create Task",
-                "description": "Create a new task in the organization.",
+                "description": "Create a new task in the organization. Tasks are private unless you pass `visible: \"public\"`. A public task also opens a GitHub issue when the organization has a linked repository.",
                 "tags": [
                     "Tasks"
                 ],
@@ -3531,8 +3726,40 @@
                                     "category": {
                                         "type": "string"
                                     },
+                                    "visible": {
+                                        "type": "string",
+                                        "enum": [
+                                            "public",
+                                            "private"
+                                        ],
+                                        "default": "private",
+                                        "description": "Who can see the task. `private` (the default): organization members only. `public`: anyone, on the organization's public page. Always `private` while the organization's public page is turned off; the response's `visible` is what was stored."
+                                    },
+                                    "releaseId": {
+                                        "type": "string",
+                                        "description": "Release slug (e.g. \"v1.2.0\") or release id. The task is created in this release."
+                                    },
+                                    "parentId": {
+                                        "type": "string",
+                                        "description": "Creates the task as a subtask of this task: its short id (e.g. \"123\") or id."
+                                    },
+                                    "labelIds": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        },
+                                        "description": "Label ids to add. Also needs the content.manageLabels scope."
+                                    },
+                                    "assigneeIds": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string"
+                                        },
+                                        "description": "User ids of organization members to assign. Also needs the tasks.assign scope."
+                                    },
                                     "orgId": {
-                                        "type": "string"
+                                        "type": "string",
+                                        "description": "Organization slug (e.g. \"platform\") or organization id."
                                     },
                                     "integration": {
                                         "oneOf": [
@@ -3583,6 +3810,9 @@
                                                     },
                                                     "name": {
                                                         "type": "string"
+                                                    },
+                                                    "profileUrl": {
+                                                        "type": "string"
                                                     }
                                                 }
                                             },
@@ -3596,7 +3826,7 @@
                             "example": {
                                 "title": "My Task",
                                 "description": "Task description",
-                                "orgId": "abc123"
+                                "orgId": "platform"
                             }
                         }
                     }
@@ -3628,6 +3858,13 @@
                                                 "orgSlug": {
                                                     "type": "string"
                                                 },
+                                                "visible": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "public",
+                                                        "private"
+                                                    ]
+                                                },
                                                 "publicPortalUrl": {
                                                     "type": "string"
                                                 }
@@ -3637,6 +3874,7 @@
                                                 "title",
                                                 "shortId",
                                                 "orgSlug",
+                                                "visible",
                                                 "publicPortalUrl"
                                             ]
                                         }
@@ -3649,8 +3887,112 @@
                             }
                         }
                     },
+                    "400": {
+                        "description": "The request body, path, or query string is invalid",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean",
+                                            "const": false
+                                        },
+                                        "error": {
+                                            "type": "string"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "error"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Missing, invalid, disabled, or expired API key",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean",
+                                            "const": false
+                                        },
+                                        "error": {
+                                            "type": "string"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "error"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "The key's scopes, or its owner's permissions in this organization, don't allow this",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean",
+                                            "const": false
+                                        },
+                                        "error": {
+                                            "type": "string"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "error"
+                                    ]
+                                }
+                            }
+                        }
+                    },
                     "404": {
                         "description": "Not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean",
+                                            "const": false
+                                        },
+                                        "error": {
+                                            "type": "string"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "error"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "This API key has hit its rate limit",
                         "content": {
                             "application/json": {
                                 "schema": {

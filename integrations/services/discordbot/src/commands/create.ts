@@ -351,24 +351,29 @@ export function registerModalHandler(client: Client) {
 
 		const categoryId = template.defaults.categoryId;
 		try {
-			const res = await Sayr.me.createTask({
+			const input = {
 				title,
 				description,
 				status: template.defaults.status as "backlog" | "todo" | "in-progress" | "done" | "canceled",
 				priority: template.defaults.priority as "none" | "low" | "medium" | "high" | "urgent",
 				category: categoryId === "" || categoryId === "_none_" ? undefined : categoryId,
 				orgId: settings.organizationId,
+				// The bot replies in the channel with the task's public link and only posts updates for public tasks.
+				// Tasks are private by default, so ask for public. (Kept in a variable because the installed SDK's
+				// types don't have `visible` yet; it's sent as is.)
+				visible: "public" as const,
 				integration: {
 					id: settings.integrationId,
 					name: "discordbot",
 					platform: "first-party",
 				},
 				createdBy: {
-					type: "discord",
+					type: "discord" as const,
 					userId: interaction.user.id,
 					name: interaction.user.username,
 				}
-			});
+			};
+			const res = await Sayr.me.createTask(input);
 
 			if (res.success !== true) {
 				console.error(

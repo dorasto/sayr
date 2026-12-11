@@ -453,6 +453,7 @@ const result = await Sayr.me.createTask({
    description: "Reported via Discord by @username",
    status: "todo",
    priority: "high",
+   visible: "public", // omit to create a private task
    orgId: "org_id_here",
    integration: {
       id: "my-integration",
@@ -466,6 +467,8 @@ const result = await Sayr.me.createTask({
    },
 });
 ```
+
+Tasks are private unless you pass `visible: "public"`. A private task has no public page, so don't post its URL anywhere non-members will see it. If the organization's public page is turned off, the task is stored as private anyway: check `result.data.visible`.
 
 ---
 

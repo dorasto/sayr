@@ -123,12 +123,14 @@ Whichever client you use, the first connection opens a browser for you to sign i
 
 | Tool                 | What it does                                                         | Scope needed                                                       |
 | -------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `list_tasks`         | Search and list tasks in an organization                             | `tasks.read`                                                       |
+| `list_tasks`         | Search and list tasks, filtered by category or release, a page at a time | `tasks.read`                                                   |
 | `get_task`           | Full detail for one task, by its number (e.g. `123`) or id           | `tasks.read`                                                       |
-| `create_task`        | Create a new task with a title, markdown description, status, priority | `tasks.create`                                                   |
+| `create_task`        | Create a task: title, Markdown description, status, priority, category, release, parent task, visibility, labels and assignees | `tasks.create`, plus `content.manageLabels` to set labels and `tasks.assign` to set assignees |
 | `update_task`        | Change status, priority, title, description, category, release or visibility | `tasks.changeStatus` / `tasks.changePriority` / `tasks.editAny`, depending on the field |
 | `set_task_labels`    | Replace the labels on a task                                         | `content.manageLabels`                                             |
 | `set_task_assignees` | Replace the assignees on a task (organization members only)          | `tasks.assign`                                                     |
+
+New tasks are **private** unless the agent asks for `public`, and stay private if your organization's public page is turned off. A public task is visible to anyone, and opens a GitHub issue if a [linked repository](/docs/integrations/github) syncs it. `list_tasks` includes private tasks and labels, since every connection acts as a signed-in member.
 
 ### Comments
 
@@ -174,10 +176,10 @@ To add a task to a release, use `update_task` with the release's slug or id as `
 
 | Tool              | What it does                                                    | Scope needed           |
 | ----------------- | --------------------------------------------------------------- | ---------------------- |
-| `list_labels`     | Labels in an organization (for `set_task_labels`)               | `tasks.read`           |
+| `list_labels`     | Labels in an organization (for `create_task` and `set_task_labels`) | `tasks.read`           |
 | `create_label`    | Create a label, or return the existing one with that name       | `content.manageLabels` |
-| `list_categories` | Categories in an organization (for `update_task`)               | `tasks.read`           |
-| `list_members`    | Members of an organization (for `set_task_assignees`)           | `tasks.read`           |
+| `list_categories` | Categories in an organization (for `create_task` and `update_task`) | `tasks.read`           |
+| `list_members`    | Members of an organization (for `create_task` and `set_task_assignees`) | `tasks.read`           |
 
 Every tool except `whoami` and `list_organizations` takes an `org` argument (an organization's slug or id), so one connection can act across every organization you belong to — the agent names which org each call targets. Descriptions and comments are written and returned as Markdown.
 

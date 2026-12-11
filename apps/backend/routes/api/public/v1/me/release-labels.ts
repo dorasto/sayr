@@ -56,7 +56,7 @@ releaseLabelsRoute.post(
 		if (!label) return c.json(LABEL_NOT_FOUND, 404);
 
 		await addReleaseLabel(guard.release.id, guard.orgId, label.id);
-		broadcastReleaseLabelsChanged(guard.orgId, guard.release.id);
+		broadcastReleaseLabelsChanged(guard.orgId, guard.release.id, label.visible);
 
 		return c.json(successResponse(await loadReleaseLabels(guard.release)));
 	}
@@ -91,7 +91,7 @@ releaseLabelsRoute.delete(
 		if (!label) return c.json(LABEL_NOT_FOUND, 404);
 
 		await removeReleaseLabel(guard.release.id, label.id);
-		broadcastReleaseLabelsChanged(guard.orgId, guard.release.id);
+		broadcastReleaseLabelsChanged(guard.orgId, guard.release.id, label.visible);
 
 		return c.json(successResponse(await loadReleaseLabels(guard.release)));
 	}

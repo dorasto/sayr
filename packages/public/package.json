@@ -4,6 +4,11 @@
   "description": "Sayr.io public REST + Server‑Sent Events SDK",
   "license": "MIT",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dorasto/sayr.git",
+    "directory": "packages/public"
+  },
   "main": "dist/index.cjs",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",

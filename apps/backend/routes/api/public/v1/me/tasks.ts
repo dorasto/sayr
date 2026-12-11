@@ -1,6 +1,5 @@
 import {
 	addLogEventTask,
-	createTask,
 	db,
 	getOrganizationMembers,
 	getTaskById,
@@ -26,9 +25,10 @@ import {
 } from "@/routes/events";
 import type { ServerEventBaseMessage } from "@/routes/events/types";
 import { checkTaskSummaryAccess, getTaskAiSummary } from "../../../../../lib/ai/task-summary";
-import { assertApiAccess } from "../../../../../lib/apiKeyAuth";
+import { assertApiAccess, denyApiAccess } from "../../../../../lib/apiKeyAuth";
 import { resolveOrganizationId, resolveReleaseId, resolveTaskId } from "../../../../../lib/apiRefs";
 import { publicPortalUrl } from "../../../../../lib/portalUrl";
+import { createTaskService, InvalidTaskReferenceError } from "../../../../../lib/tasks/createTask";
 import { updateTaskService } from "../../../../../lib/tasks/updateTask";
 import {
 	TaskNotFoundError as AssigneesTaskNotFoundError,
@@ -39,9 +39,11 @@ import {
 	TaskNotFoundError as LabelsTaskNotFoundError,
 	updateTaskLabelsService,
 } from "../../../../../lib/tasks/updateTaskLabels";
+import { TASK_PRIORITIES, TASK_STATUSES, TASK_VISIBILITIES } from "../../../../../lib/tasks/visibility";
 import { bearerAuthResponses, describeOkNotFound } from "../../../../../openapi/helpers";
 import { errorResponse, paginatedSuccessResponse, successResponse } from "../../../../../responses";
 import { baseTaskWhere } from "../../../internal/v1/task";
+import { invalidRequestResponse } from "./release-schemas";
 import { CommentSchema, CreatedBySchema, parsePaginationParam, resolveActorId, TaskSchema } from "./schemas";
 
 const COMMENTS_MAX_LIMIT = 30;
@@ -95,9 +97,30 @@ export const CreateTaskSchema = {
 			enum: ["none", "low", "medium", "high", "urgent"],
 		},
 		category: { type: "string" },
+		visible: {
+			type: "string",
+			enum: [...TASK_VISIBILITIES],
+			default: "private",
+			description:
+				"Who can see the task. `private` (the default): organization members only. `public`: anyone, on the organization's public page. Always `private` while the organization's public page is turned off; the response's `visible` is what was stored.",
+		},
 		releaseId: {
 			type: "string",
 			description: 'Release slug (e.g. "v1.2.0") or release id. The task is created in this release.',
+		},
+		parentId: {
+			type: "string",
+			description: 'Creates the task as a subtask of this task: its short id (e.g. "123") or id.',
+		},
+		labelIds: {
+			type: "array",
+			items: { type: "string" },
+			description: "Label ids to add. Also needs the content.manageLabels scope.",
+		},
+		assigneeIds: {
+			type: "array",
+			items: { type: "string" },
+			description: "User ids of organization members to assign. Also needs the tasks.assign scope.",
 		},
 		orgId: {
 			type: "string",
@@ -126,14 +149,31 @@ const CreateTaskSchemaData = z.object({
 	title: z.string(),
 	shortId: z.string(),
 	orgSlug: z.string(),
+	visible: z.enum(TASK_VISIBILITIES),
 	publicPortalUrl: z.string(),
 });
+
+/** An optional enum field of a request body: `null` when valid or omitted, else the error to return. */
+function enumError(field: string, value: unknown, allowed: readonly string[]): string | null {
+	if (value === undefined || value === null) return null;
+	if (typeof value === "string" && allowed.includes(value)) return null;
+	return `"${field}" must be one of: ${allowed.join(", ")}.`;
+}
+
+/** An optional list of ids in a request body. Omitted or `null` is an empty list; anything malformed is `null`. */
+function parseIdList(value: unknown): string[] | null {
+	if (value === undefined || value === null) return [];
+	if (!Array.isArray(value)) return null;
+	const ids = value.filter((id): id is string => typeof id === "string" && id.trim().length > 0);
+	return ids.length === value.length ? ids : null;
+}
 
 tasksRoute.post(
 	"/task",
 	describeOkNotFound({
 		summary: "Create Task",
-		description: "Create a new task in the organization.",
+		description:
+			'Create a new task in the organization. Tasks are private unless you pass `visible: "public"`. A public task also opens a GitHub issue when the organization has a linked repository.',
 		dataSchema: CreateTaskSchemaData,
 		bodySchema: CreateTaskSchema,
 		bodyExample: {
@@ -143,10 +183,9 @@ tasksRoute.post(
 		},
 		tags: ["Tasks"],
 		security: [{ bearerAuth: [] }],
-		extraResponses: bearerAuthResponses,
+		extraResponses: { ...bearerAuthResponses, ...invalidRequestResponse },
 	}),
 	async (c) => {
-		const traceAsync = createTraceAsync();
 		const principal = c.get("apiKeyPrincipal");
 		if (!principal) return c.json(errorResponse("Unauthorized"), 401);
 
@@ -158,7 +197,11 @@ tasksRoute.post(
 			status,
 			priority,
 			category,
+			visible,
 			releaseId: releaseRef,
+			parentId: parentRef,
+			labelIds: labelIdsInput,
+			assigneeIds: assigneeIdsInput,
 			integration,
 			createdBy,
 		} = body;
@@ -188,6 +231,29 @@ tasksRoute.post(
 			);
 		}
 
+		if (typeof title !== "string" || !title.trim()) {
+			return c.json(errorResponse("Invalid request", '"title" is required.'), 400);
+		}
+		const fieldError =
+			enumError("visible", visible, TASK_VISIBILITIES) ??
+			enumError("status", status, TASK_STATUSES) ??
+			enumError("priority", priority, TASK_PRIORITIES);
+		if (fieldError) return c.json(errorResponse("Invalid request", fieldError), 400);
+
+		const labelIds = parseIdList(labelIdsInput);
+		const assigneeIds = parseIdList(assigneeIdsInput);
+		if (!labelIds || !assigneeIds) {
+			return c.json(errorResponse("Invalid request", '"labelIds" and "assigneeIds" must be arrays of ids.'), 400);
+		}
+
+		// Same scopes as the endpoints that set labels and assignees on an existing task.
+		if (labelIds.length > 0 && !(await assertApiAccess(c, orgId, "content.manageLabels"))) {
+			return denyApiAccess(c, "set labels", "content.manageLabels");
+		}
+		if (assigneeIds.length > 0 && !(await assertApiAccess(c, orgId, "tasks.assign"))) {
+			return denyApiAccess(c, "assign tasks", "tasks.assign");
+		}
+
 		// Optional: put the new task straight into a release (slug or id, resolved
 		// within this organization — a release from another org is a 404).
 		let releaseId: string | null = null;
@@ -197,88 +263,51 @@ tasksRoute.post(
 			releaseId = resolved.releaseId;
 		}
 
+		let parentId: string | null = null;
+		if (parentRef !== undefined && parentRef !== null) {
+			parentId = await resolveTaskId(orgId, parentRef);
+			if (!parentId) {
+				return c.json(
+					errorResponse("Parent task not found", "Pass the parent's short id (e.g. 123) or its id."),
+					404
+				);
+			}
+		}
+
 		const descriptionProsekit = description
 			? await resolveMarkdownMentions(markdownToProsekitJSON(description), orgId)
 			: undefined;
-		const task = await traceAsync(
-			"task.create.insert",
-			() =>
-				createTask(
-					orgId,
-					{
-						title,
-						description: descriptionProsekit,
-						status,
-						priority,
-						category,
-						releaseId,
-						visible: "public",
-						parentId: null,
-					},
-					userId
-				),
-			{
-				description: "Creating task record",
-				data: { orgId, title, status, priority, category, releaseId },
-			}
-		);
 
-		if (!task) {
+		let created: Awaited<ReturnType<typeof createTaskService>>;
+		try {
+			created = await createTaskService({
+				orgId,
+				actorUserId: userId,
+				input: {
+					title,
+					description: descriptionProsekit,
+					status: status ?? undefined,
+					priority: priority ?? undefined,
+					category,
+					releaseId,
+					parentId,
+					visible,
+					labelIds,
+					assigneeIds,
+				},
+				integrationEvent: integration ? { ...integration, createdBy } : undefined,
+			});
+		} catch (err) {
+			if (err instanceof InvalidTaskReferenceError) {
+				return c.json(errorResponse("Invalid request", err.message), err.status);
+			}
+			throw err;
+		}
+
+		if (!created) {
 			return c.json(errorResponse("Failed to create task", "An error occurred while creating the task"), 500);
 		}
-
-		// Add integration timeline event first if integration info provided
-		if (integration) {
-			await traceAsync(
-				"task.create.timeline.integration",
-				() => addLogEventTask(task.id, orgId, "integration", null, { ...integration, createdBy }, userId),
-				{ description: "Adding integration timeline event" }
-			);
-		}
-
-		// Add created timeline event
-		await traceAsync(
-			"task.create.timeline",
-			() =>
-				addLogEventTask(
-					task.id,
-					orgId,
-					"created",
-					null,
-					{ status, priority, title, labels: [], assignees: [] },
-					userId,
-					descriptionProsekit
-				),
-			{ description: "Adding created timeline event" }
-		);
-
-		const taskWithData = await traceAsync("task.me.refetch", () => getTaskById(orgId, task.id), {
-			description: "Fetching created public task with relations",
-		});
-
-		await traceAsync(
-			"task.public_create.broadcast",
-			async () => {
-				const data = {
-					type: "CREATE_TASK" as ServerEventBaseMessage["type"],
-					data: taskWithData,
-				};
-
-				sseBroadcastToRoom(orgId, "tasks", data);
-				// Only public tasks go to the public room, and only in their public projection.
-				if (taskWithData?.visible === "public") {
-					const publicData = { ...data, data: toPublicTask(taskWithData) };
-					sseBroadcastPublic(orgId, { ...publicData, data: publicData });
-				}
-
-				const members = await getOrganizationMembers(orgId);
-				members.forEach((member) => {
-					const clients = findSSEClientsByUserId(member.userId);
-					clients.forEach((client) => client.channel !== "tasks" && sseBroadcastIndividual(client, data, orgId));
-				});
-			},
-			{ description: "Broadcasting new public task to clients" }
-		);
+		const { task } = created;
 
 		const organization = await db.query.organization.findFirst({
 			columns: { id: true, slug: true },
@@ -291,6 +320,7 @@ tasksRoute.post(
 				shortId: task.shortId,
 				title: task.title,
 				orgSlug: organization?.slug,
+				visible: task.visible,
 				publicPortalUrl: publicPortalUrl(organization?.slug ?? "", `/${task.shortId}`),
 			})
 		);
@@ -568,7 +598,8 @@ tasksRoute.get(
 			async () => {
 				let normalized = rows.map((task) => ({
 					...task,
-					labels: task.labels.map((l) => l.label).filter((l) => l.visible === "public"),
+					// Members see private labels too, as `GET /tasks/:taskId` already returns them.
+					labels: task.labels.map((l) => l.label),
 					assignees: task.assignees.map((a) => a.user),
 					comments: task.comments?.filter((c) => c.visibility === "public"),
 				}));
