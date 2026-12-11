@@ -107,6 +107,7 @@ export type TaskParentSummary = {
 	shortId: number | null;
 	title: string | null;
 	status: string;
+	visible?: taskType["visible"];
 };
 
 /** Lightweight subtask info for display on parent tasks */

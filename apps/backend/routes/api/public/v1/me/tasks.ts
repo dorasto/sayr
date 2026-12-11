@@ -173,7 +173,7 @@ tasksRoute.post(
 	describeOkNotFound({
 		summary: "Create Task",
 		description:
-			'Create a new task in the organization. Tasks are private unless you pass `visible: "public"`. A public task also opens a GitHub issue when the organization has a linked repository.',
+			'Create a new task in the organization. Tasks are private unless you pass `visible: "public"`. For a public task, Sayr also tries to open a GitHub issue if an enabled repository is linked to its category, or to no category.',
 		dataSchema: CreateTaskSchemaData,
 		bodySchema: CreateTaskSchema,
 		bodyExample: {

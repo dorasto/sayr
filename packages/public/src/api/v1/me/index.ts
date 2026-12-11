@@ -8,11 +8,12 @@ export interface TaskCreated {
     orgSlug: string;
     /**
      * What the task was stored as: `"private"` even if you asked for `"public"` when the organization's public page
-     * is turned off.
+     * is turned off. Missing from self-hosted servers older than 0.10.0, which ignore `visible` and create every task as
+     * public.
      *
      * @since v1.2.0
      */
-    visible: "public" | "private";
+    visible?: "public" | "private";
     publicPortalUrl: string;
 }
 

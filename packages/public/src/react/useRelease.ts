@@ -48,6 +48,7 @@ export function useRelease(slug?: string, releaseSlug?: string, eventsUrl?: stri
 
     useSayrSSE(eventsUrl, {
         [Sayr.EVENTS.UPDATE_RELEASES]: fetchRelease,
+        [Sayr.EVENTS.UPDATE_LABELS]: fetchRelease,
         [Sayr.EVENTS.DELETE_RELEASE]: fetchRelease,
         [Sayr.EVENTS.CREATE_TASK]: fetchRelease,
         [Sayr.EVENTS.UPDATE_TASK]: fetchRelease,

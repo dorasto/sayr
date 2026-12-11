@@ -48,8 +48,18 @@ export function registerTaskTools(server: McpServer, claims: McpUserClaims | nul
 				org: z.string().describe('Organization slug (e.g. "platform") or id.'),
 				query: z.string().optional().describe("Search query."),
 				includeClosed: z.boolean().optional().describe("Include done/canceled tasks. Default false."),
-				category: z.string().optional().describe("Only tasks in this category (id from list_categories)."),
-				releaseId: z.string().optional().describe('Only tasks in this release: its slug (e.g. "v1.2.0") or id.'),
+				category: z
+					.string()
+					.trim()
+					.min(1)
+					.optional()
+					.describe("Only tasks in this category (id from list_categories)."),
+				releaseId: z
+					.string()
+					.trim()
+					.min(1)
+					.optional()
+					.describe('Only tasks in this release: its slug (e.g. "v1.2.0") or id.'),
 				sort: z
 					.enum(["newest", "mostPopular"])
 					.optional()
@@ -90,7 +100,9 @@ export function registerTaskTools(server: McpServer, claims: McpUserClaims | nul
 				where,
 				columns: { embedding: false },
 				orderBy: (t, { desc }) =>
-					sort === "mostPopular" ? [desc(t.voteCount), desc(t.createdAt)] : [desc(t.createdAt)],
+					sort === "mostPopular"
+						? [desc(t.voteCount), desc(t.createdAt), desc(t.id)]
+						: [desc(t.createdAt), desc(t.id)],
 				limit,
 				offset: (page - 1) * limit,
 				with: {
@@ -176,10 +188,17 @@ export function registerTaskTools(server: McpServer, claims: McpUserClaims | nul
 					.describe(
 						"private (default): organization members only. public: anyone can see it on the organization's public page, and it opens a GitHub issue if a repository is linked. Always private while the public page is turned off."
 					),
-				category: z.string().optional().describe("A category id (see list_categories)."),
-				releaseId: z.string().optional().describe('A release slug (e.g. "v1.2.0") or id to create the task in.'),
+				category: z.string().trim().min(1).optional().describe("A category id (see list_categories)."),
+				releaseId: z
+					.string()
+					.trim()
+					.min(1)
+					.optional()
+					.describe('A release slug (e.g. "v1.2.0") or id to create the task in.'),
 				parent: z
 					.string()
+					.trim()
+					.min(1)
 					.optional()
 					.describe('Creates a subtask of this task: its short id (the number in SAY-123, e.g. "123") or id.'),
 				labelIds: z.array(z.string()).optional().describe("Label ids (see list_labels)."),

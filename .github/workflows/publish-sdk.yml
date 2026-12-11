@@ -82,7 +82,11 @@ jobs:
           # publish). Without this, a missing tag would understate the
           # baseline and risk publishing a lower version, which would move
           # npm's `latest` dist-tag backward. Take whichever is higher.
-          NPM_VERSION=$(npm view @sayrio/public version 2>/dev/null || echo "0.0.0")
+          #
+          # Unlike the other publish-*.yml files there is no 0.0.0 fallback: the
+          # SDK was on npm long before its first sdk-v* tag, so a failed lookup
+          # must stop the release rather than restart the version from zero.
+          NPM_VERSION=$(npm view @sayrio/public version)
           CURRENT_VERSION=$(printf '%s\n%s\n' "$TAG_VERSION" "$NPM_VERSION" | sort -V | tail -n 1)
           echo "Tag baseline: $TAG_VERSION, npm baseline: $NPM_VERSION -> using $CURRENT_VERSION"
 

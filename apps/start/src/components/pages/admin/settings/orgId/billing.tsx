@@ -89,11 +89,7 @@ export default function SettingsOrganizationBillingPage({ limits }: { limits: Pl
 		<div className="flex flex-col gap-9">
 			<BillingCurrentPlan totalMembers={totalMemberCount} subscription={subscription} />
 			{organization.plan === "free" && <BillingUpgradePrompt />}
-			{isAdmin && (
-				<BillingSubscriptionDetails
-					subscription={subscription}
-				/>
-			)}
+			{isAdmin && <BillingSubscriptionDetails subscription={subscription} />}
 			{isAdmin && <BillingSeatManagement subscription={subscription} onSeatsUpdated={refreshSubscription} />}
 			<BillingUsage usage={usage} />
 			{isAdmin && <BillingOrderHistory />}

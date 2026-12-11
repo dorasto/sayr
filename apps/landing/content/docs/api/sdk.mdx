@@ -361,7 +361,11 @@ If the organization's public page is turned off, the task is created as private 
 `"public"`. Check `data.visible` for what was stored.
 
 > **Upgrading from 1.1 or earlier:** tasks used to be created as public. They are now private by
-> default, whichever SDK version you use, so pass `visible: "public"` to keep creating public tasks.
+> default, whichever SDK version you use. To keep creating public tasks, upgrade to 1.2 (earlier types
+> don't have the field) and pass `visible: "public"`.
+>
+> **Self-hosting?** Servers older than 0.10.0 ignore `visible` and create every task as public, so
+> upgrade the server before relying on private tasks.
 
 ---
 
@@ -378,7 +382,7 @@ Sayr.sse(org.eventsUrl, {
 ```
 
 Release events: `UPDATE_RELEASES` (a release was created, updated, published,
-or its labels or pull requests changed) and `DELETE_RELEASE` (`data.releaseId`). Treat
+or its public labels or pull requests changed) and `DELETE_RELEASE` (`data.releaseId`). Treat
 them as a signal to refetch with `Sayr.org.release.list` / `get`.
 
 ### SSE Features

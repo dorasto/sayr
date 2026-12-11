@@ -55,6 +55,7 @@ export function useReleases(slug?: string, params?: ReleaseListParams, eventsUrl
 
     useSayrSSE(eventsUrl, {
         [Sayr.EVENTS.UPDATE_RELEASES]: fetchReleases,
+        [Sayr.EVENTS.UPDATE_LABELS]: fetchReleases,
         [Sayr.EVENTS.DELETE_RELEASE]: fetchReleases,
     });
 

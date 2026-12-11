@@ -123,7 +123,7 @@ export async function askMultiSelect(opts: AskMultiSelectOptions): Promise<strin
 /* -------------------------------------------------------------------------- */
 
 /** `sayr-local` is `sayr` with `SAYR_PROFILE=local` — a tip must point at the profile the run actually used. */
-function cliBin(): string {
+export function cliBin(): string {
 	return process.env.SAYR_PROFILE?.trim() === "local" ? "sayr-local" : "sayr";
 }
 

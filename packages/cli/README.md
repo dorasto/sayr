@@ -94,7 +94,7 @@ sayr config set-base-url http://localhost:5468
 
 Every command accepts `--json` for scriptable output, and `sayr <command> --help` prints its full flag list.
 
-`<release>` is a release's slug or id — `sayr releases list` shows both. The same value works for `--release` on `task create`, `task update`, and `task list`; `task update --no-release` takes a task out of its release. New tasks are private unless you pass `--visible public` to `task create`. Release descriptions, status updates, and release comments accept Markdown on both create and update.
+`<release>` is a release's slug or id — `sayr releases list` shows both. The same value works for `--release` on `task create`, `task update`, and `task list`; `task update --no-release` takes a task out of its release. New tasks are private unless you pass `--visible public` to `task create`; they stay private, with a warning, if the organization's public page is turned off. Release descriptions, status updates, and release comments accept Markdown on both create and update.
 
 `releases publish` and `releases delete` can't be undone, so they ask for confirmation first. With `--yes` they skip the prompt; without a terminal, or together with `--json`, they refuse to run unless you pass `--yes`. Note that `releases update --status released` only changes the status — `releases publish` is what also closes the release's open tasks. Publishing a release that's already released closes any tasks still open, and does nothing if there are none.
 

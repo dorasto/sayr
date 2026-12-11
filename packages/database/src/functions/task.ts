@@ -110,6 +110,7 @@ type RelatedTaskSummary = {
 type PublicTaskInput = {
 	labels: ({ visible: string } | null)[];
 	parent?: { visible: string } | null;
+	parentId?: string | null;
 	subtasks?: { visible: string }[];
 	subtaskCount?: number;
 	relations?: { task: { visible: string } }[];
@@ -123,7 +124,7 @@ type PublicTaskInput = {
  * what anonymous callers may see — used for every public SSE broadcast and
  * the public portal loader:
  * - labels: public ones only
- * - parent: kept only when the parent task is itself public
+ * - parent / parentId: kept only when the parent task is itself public
  * - subtasks / subtaskCount / relations: only entries whose other task is public
  * - raw relationsAsSource / relationsAsTarget join rows: dropped
  * - linked PR: body blanked (see `toPublicPullRequest`)
@@ -138,6 +139,7 @@ export function toPublicTask<T extends PublicTaskInput>(task: T): Omit<T, "relat
 		...rest,
 		labels: rest.labels.filter(isPublic),
 		parent: isPublic(rest.parent) ? rest.parent : null,
+		parentId: isPublic(rest.parent) ? rest.parentId : null,
 		...(subtasks && { subtasks, subtaskCount: subtasks.length }),
 		...(rest.relations && { relations: rest.relations.filter((relation) => isPublic(relation.task)) }),
 		...(rest.githubPullRequest && { githubPullRequest: toPublicPullRequest(rest.githubPullRequest) }),
@@ -306,6 +308,9 @@ export async function getTaskById(orgId: string, Id: string) {
 	};
 }
 
+/** The database, or an open transaction: lets a caller commit several of these writes together. */
+type DbExecutor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 /**
  * Creates a new task in a project, automatically assigning
  * the next available shortId scoped to that project.
@@ -345,10 +350,11 @@ export async function createTask(
 		visible?: schema.taskType["visible"];
 		parentId?: string | null;
 	},
-	createdBy?: string | null
+	createdBy?: string | null,
+	executor: DbExecutor = db
 ) {
 	// Get highest existing shortId for this project
-	const [max] = (await db
+	const [max] = (await executor
 		.select({ max: sql<number>`MAX(${schema.task.shortId})` })
 		.from(schema.task)
 		.where(eq(schema.task.organizationId, orgId))) || [{ max: 0 }];
@@ -356,7 +362,7 @@ export async function createTask(
 	const nextShortId = (max?.max ?? 0) + 1;
 
 	// Insert the new task
-	const [task] = await db
+	const [task] = await executor
 		.insert(schema.task)
 		.values({
 			organizationId: orgId,
@@ -387,9 +393,10 @@ export async function addLogEventTask(
 	fromValue?: unknown,
 	toValue?: unknown,
 	actorId?: string,
-	content?: NodeJSON
+	content?: NodeJSON,
+	executor: DbExecutor = db
 ) {
-	const [event] = await db
+	const [event] = await executor
 		.insert(taskTimeline)
 		.values({
 			taskId: task_id,

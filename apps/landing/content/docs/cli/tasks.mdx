@@ -16,7 +16,7 @@ The `sayr task` commands cover the everyday task workflow. Each one takes `--org
 
 ## Referring to a task
 
-Commands that act on an existing task take `<taskId>`: the task's number (the `123` in a key like `SAY-123`) or its full id. The prefixed key itself, `SAY-123`, isn't accepted, so drop the prefix. `task list` and `task view` print keys, and `task create` prints the task's URL, which ends in the number.
+Commands that act on an existing task take `<taskId>`: the task's number (the `123` in a key like `SAY-123`) or its full id. The prefixed key itself, `SAY-123`, isn't accepted, so drop the prefix. `task list` and `task view` print keys, and `task create` prints the new task's number, in its URL or in the command to view it.
 
 ## Create a task
 
@@ -42,10 +42,10 @@ The title is required, except at a terminal: leave it out and [guided mode](/doc
 
 `--category` takes a category's name or its id. A name is matched exactly, ignoring case, and an unknown or ambiguous one is an error that lists your categories. See [Names instead of ids](/docs/cli/guided-mode#names-instead-of-ids).
 
-On success it prints the task's title, visibility, and URL. With `--json` you get `id`, `shortId`, `title`, `orgSlug`, `visible`, and `publicPortalUrl`.
+On success it prints the task's title and visibility, then the URL of a public task or the command that views a private one. With `--json` you get `id`, `shortId`, `title`, `orgSlug`, `visible`, and `publicPortalUrl`.
 
 <Callout type="info" title="New tasks are private">
-  Tasks created through the CLI start out private, like in the app. Pass `--visible public` to publish one straight away, or run `sayr task update <taskId> --visible public` later. If your organization's public page is turned off, new tasks stay private either way. See [Visibility Controls](/docs/visibility/overview) for what public means.
+  Tasks created through the CLI start out private, like in the app. Pass `--visible public` to publish one straight away, or run `sayr task update <taskId> --visible public` later. If your organization's public page is turned off, new tasks stay private either way. Self-hosted servers older than 0.10.0 can't create private tasks: the CLI warns you and prints the command to hide the new task. See [Visibility Controls](/docs/visibility/overview) for what public means.
 </Callout>
 
 ## List tasks

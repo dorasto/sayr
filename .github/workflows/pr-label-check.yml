@@ -218,7 +218,11 @@ jobs:
           LATEST_TAG=${LATEST_TAG:-sdk-v0.0.0}
           TAG_VERSION=${LATEST_TAG#sdk-v}
 
-          NPM_VERSION=$(npm view @sayrio/public version 2>/dev/null || echo "0.0.0")
+          # No 0.0.0 fallback (see publish-sdk.yml): without npm's version, show no preview.
+          if ! NPM_VERSION=$(npm view @sayrio/public version); then
+            echo "next_version=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           CURRENT_VERSION=$(printf '%s\n%s\n' "$TAG_VERSION" "$NPM_VERSION" | sort -V | tail -n 1)
 
           IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT_VERSION"

@@ -1716,8 +1716,11 @@
                                                                             "description": "Label name"
                                                                         },
                                                                         "color": {
-                                                                            "type": "string",
-                                                                            "description": "Label color in hsla code"
+                                                                            "description": "Label color (hex or hsla), null if not set",
+                                                                            "type": [
+                                                                                "string",
+                                                                                "null"
+                                                                            ]
                                                                         },
                                                                         "visible": {
                                                                             "type": "string",
@@ -1829,6 +1832,32 @@
                                     "required": [
                                         "success",
                                         "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "The request body, path, or query string is invalid",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean",
+                                            "const": false
+                                        },
+                                        "error": {
+                                            "type": "string"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "error"
                                     ]
                                 }
                             }
@@ -1975,8 +2004,11 @@
                                                                 "description": "Label name"
                                                             },
                                                             "color": {
-                                                                "type": "string",
-                                                                "description": "Label color in hsla code"
+                                                                "description": "Label color (hex or hsla), null if not set",
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
                                                             },
                                                             "visible": {
                                                                 "type": "string",
@@ -2292,8 +2324,11 @@
                                                                             "description": "Label name"
                                                                         },
                                                                         "color": {
-                                                                            "type": "string",
-                                                                            "description": "Label color in hsla code"
+                                                                            "description": "Label color (hex or hsla), null if not set",
+                                                                            "type": [
+                                                                                "string",
+                                                                                "null"
+                                                                            ]
                                                                         },
                                                                         "visible": {
                                                                             "type": "string",
@@ -3676,7 +3711,7 @@
             "post": {
                 "operationId": "postMeTask",
                 "summary": "Create Task",
-                "description": "Create a new task in the organization. Tasks are private unless you pass `visible: \"public\"`. A public task also opens a GitHub issue when the organization has a linked repository.",
+                "description": "Create a new task in the organization. Tasks are private unless you pass `visible: \"public\"`. For a public task, Sayr also tries to open a GitHub issue if an enabled repository is linked to its category, or to no category.",
                 "tags": [
                     "Tasks"
                 ],

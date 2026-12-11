@@ -17,7 +17,7 @@ const isProd = process.env.APP_ENV === "production";
  */
 async function getCustomerSessionToken(polarCustomerId: string, orgId: string): Promise<string> {
 	const membersResponse = await polarClient?.customers.members.list(polarCustomerId, {
-		role: "owner"
+		role: "owner",
 	});
 	const ownerMember = membersResponse.items[0];
 	if (!ownerMember) {
@@ -284,9 +284,9 @@ app.get("/orders", async (c) => {
 			seats: order.seats ?? null,
 			product: order.product
 				? {
-					id: order.product.id,
-					name: order.product.name,
-				}
+						id: order.product.id,
+						name: order.product.name,
+					}
 				: null,
 			description: order.description,
 			items: order.items.map((item) => ({

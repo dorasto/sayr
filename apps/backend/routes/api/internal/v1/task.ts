@@ -57,6 +57,7 @@ import {
 } from "@/util";
 import { createTaskService, InvalidTaskReferenceError } from "../../../../lib/tasks/createTask";
 import { notifyCommentCreated } from "../../../../lib/tasks/notify";
+import { toPublicTimeline } from "../../../../lib/tasks/publicTimeline";
 import { updateTaskService } from "../../../../lib/tasks/updateTask";
 import {
 	TaskNotFoundError as AssigneesTaskNotFoundError,
@@ -2328,7 +2329,7 @@ apiRouteAdminProjectTask.get("/timeline/activity", async (c) => {
 	}
 
 	// Members see the full timeline; everyone else only for a public task in an
-	// org whose public page is enabled (what the public task page renders).
+	// org whose public page is enabled, without private tasks' or labels' ids.
 	const session = c.get("session");
 	const isOrgMember = await traceOrgPermissionCheck(session?.userId || "", orgId || "", "members");
 	if (!isOrgMember && !(await isTaskPubliclyViewable(orgId || "", taskId || ""))) {
@@ -2346,7 +2347,7 @@ apiRouteAdminProjectTask.get("/timeline/activity", async (c) => {
 
 	return c.json({
 		success: true,
-		data: timeline,
+		data: isOrgMember ? timeline : await toPublicTimeline(orgId || "", timeline),
 	});
 });
 

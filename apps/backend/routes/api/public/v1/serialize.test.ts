@@ -32,6 +32,7 @@ const task: PublicTaskSource = {
 	releaseId: "release-1",
 	voteCount: 3,
 	parentId: null,
+	parent: null,
 	createdBy: { id: "user-1", name: "Tom", displayName: null, image: null },
 	category: { id: "cat-1", organizationId: "org-1", name: "Feature", color: null, icon: "IconStar", createdAt },
 	labels: [label("bug", "public"), label("secret", "private")],
@@ -40,6 +41,12 @@ const task: PublicTaskSource = {
 describe("toPublicApiTask", () => {
 	it("only includes public labels", () => {
 		expect(toPublicApiTask(task, "doras").labels.map((l) => l.name)).toEqual(["bug"]);
+	});
+
+	it("hides a private parent's id", () => {
+		const child = { ...task, parentId: "parent-1" };
+		expect(toPublicApiTask({ ...child, parent: { visible: "private" } }, "doras").parentId).toBeNull();
+		expect(toPublicApiTask({ ...child, parent: { visible: "public" } }, "doras").parentId).toBe("parent-1");
 	});
 
 	it("links the task's portal page and keeps the category object", () => {

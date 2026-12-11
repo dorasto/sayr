@@ -1,6 +1,5 @@
 import { Octokit } from "@octokit/rest";
 import {
-	addLabelToTask,
 	addLogEventTask,
 	createTask,
 	db,
@@ -29,9 +28,9 @@ import type { ServerEventBaseMessage } from "@/routes/events/types";
 import { SAYR_TASK_LINK_MARKER_PREFIX, tracePublicOrgAccessCheck } from "@/util";
 import { resolveNewTaskVisibility } from "./visibility";
 
-/** An id passed to `createTaskService` doesn't belong to the organization. Nothing has been written when it's thrown. */
+/** An id passed to `createTaskService` can't be used: usually it isn't this organization's. Nothing has been written when it's thrown. */
 export class InvalidTaskReferenceError extends Error {
-	/** 404 for a single missing record, 400 for a list that contains invalid ids. */
+	/** 404 for a single missing record, 400 for a list with invalid ids or a parent that can't take subtasks. */
 	readonly status: 400 | 404;
 	constructor(message: string, status: 400 | 404) {
 		super(message);
@@ -74,9 +73,16 @@ async function assertReferencesInOrg(orgId: string, input: CreateTaskServicePara
 	if (parentId) {
 		const parent = await db.query.task.findFirst({
 			where: (t) => and(eq(t.id, parentId), eq(t.organizationId, orgId)),
-			columns: { id: true },
+			columns: { id: true, parentId: true },
 		});
 		if (!parent) throw new InvalidTaskReferenceError("Parent task not found.", 404);
+		// Same rule as `setTaskParent`: subtasks are one level deep.
+		if (parent.parentId) {
+			throw new InvalidTaskReferenceError(
+				"The parent is already a subtask. Subtasks can only be one level deep.",
+				400
+			);
+		}
 	}
 	if (releaseId) {
 		const release = await db.query.release.findFirst({
@@ -112,8 +118,14 @@ async function assertReferencesInOrg(orgId: string, input: CreateTaskServicePara
 	}
 }
 
-/** Opens a GitHub issue for a new public task when the org has a repository linked to its category (or a catch-all). */
-async function createGithubIssueForTask(orgId: string, task: NonNullable<Awaited<ReturnType<typeof getTaskById>>>) {
+/**
+ * Opens a GitHub issue for a new public task when the org has a repository linked to its category (or a catch-all).
+ * Returns whether an issue was opened and linked.
+ */
+async function createGithubIssueForTask(
+	orgId: string,
+	task: NonNullable<Awaited<ReturnType<typeof getTaskById>>>
+): Promise<boolean> {
 	const categoryId = task.category;
 	const linkedRepository = (category: string | null) =>
 		db.query.githubRepository.findFirst({
@@ -124,10 +136,10 @@ async function createGithubIssueForTask(orgId: string, task: NonNullable<Awaited
 			),
 		});
 	const repository = (categoryId ? await linkedRepository(categoryId) : undefined) ?? (await linkedRepository(null));
-	if (!repository) return;
+	if (!repository) return false;
 
 	const org = await db.query.organization.findFirst({ where: eq(schema.organization.id, orgId) });
-	if (!org) return;
+	if (!org) return false;
 
 	const octokit = new Octokit({ auth: await getInstallationToken(repository.installationId) });
 	const { data: repoInfo } = await octokit.request("GET /repositories/{repository_id}", {
@@ -152,6 +164,7 @@ async function createGithubIssueForTask(orgId: string, task: NonNullable<Awaited
 		taskId: task.id,
 		organizationId: orgId,
 	});
+	return true;
 }
 
 /**
@@ -176,60 +189,66 @@ export async function createTaskService(params: CreateTaskServiceParams) {
 	await assertReferencesInOrg(orgId, input);
 	const visible = resolveNewTaskVisibility(input.visible, await tracePublicOrgAccessCheck(orgId, "enablePublicPage"));
 
+	// One transaction: a failed write leaves no half-created task behind for a caller's retry to duplicate.
 	const task = await traceAsync(
 		"task.create.insert",
 		() =>
-			createTask(orgId, { title, description, status, priority, category, releaseId, visible, parentId }, creatorId),
+			db.transaction(async (tx) => {
+				const row = await createTask(
+					orgId,
+					{ title, description, status, priority, category, releaseId, visible, parentId },
+					creatorId,
+					tx
+				);
+				if (!row) return null;
+
+				if (labelIds.length > 0) {
+					await tx
+						.insert(schema.taskLabelAssignment)
+						.values(labelIds.map((labelId) => ({ taskId: row.id, organizationId: orgId, labelId })));
+				}
+				if (assigneeIds.length > 0) {
+					await tx
+						.insert(schema.taskAssignee)
+						.values(assigneeIds.map((userId) => ({ taskId: row.id, organizationId: orgId, userId })));
+				}
+				if (integrationEvent) {
+					await addLogEventTask(row.id, orgId, "integration", null, integrationEvent, creatorId, undefined, tx);
+				}
+				await addLogEventTask(
+					row.id,
+					orgId,
+					"created",
+					null,
+					{ status, priority, title, labels: labelIds, assignees: assigneeIds },
+					creatorId,
+					description,
+					tx
+				);
+				// Created as a subtask: log it on both the child and the parent.
+				if (parentId) {
+					await addLogEventTask(row.id, orgId, "parent_added", null, parentId, actorUserId, undefined, tx);
+					await addLogEventTask(parentId, orgId, "subtask_added", null, row.id, actorUserId, undefined, tx);
+				}
+				return row;
+			}),
 		{
-			description: "Creating task record",
-			data: { orgId, title, status, priority, category, releaseId, visible, parentId },
+			description: "Creating task record with its labels, assignees and timeline events",
+			data: {
+				orgId,
+				title,
+				status,
+				priority,
+				category,
+				releaseId,
+				visible,
+				parentId,
+				labelCount: labelIds.length,
+				assigneeCount: assigneeIds.length,
+			},
 		}
 	);
 	if (!task) return null;
-
-	await traceAsync(
-		"task.create.relations",
-		async () => {
-			for (const labelId of labelIds) {
-				await addLabelToTask(orgId, task.id, labelId);
-			}
-			if (assigneeIds.length > 0) {
-				await db
-					.insert(schema.taskAssignee)
-					.values(assigneeIds.map((userId) => ({ taskId: task.id, organizationId: orgId, userId })))
-					.onConflictDoNothing();
-			}
-			if (integrationEvent) {
-				await addLogEventTask(task.id, orgId, "integration", null, integrationEvent, creatorId);
-			}
-			await addLogEventTask(
-				task.id,
-				orgId,
-				"created",
-				null,
-				{ status, priority, title, labels: labelIds, assignees: assigneeIds },
-				creatorId,
-				description
-			);
-		},
-		{
-			description: "Adding labels, assignees, and log event",
-			data: { taskId: task.id, labelCount: labelIds.length, assigneeCount: assigneeIds.length },
-		}
-	);
-
-	// If created as a subtask, log timeline events on both child and parent
-	if (parentId) {
-		await traceAsync(
-			"task.create.parent_link",
-			() =>
-				Promise.all([
-					addLogEventTask(task.id, orgId, "parent_added", null, parentId, actorUserId),
-					addLogEventTask(parentId, orgId, "subtask_added", null, task.id, actorUserId),
-				]),
-			{ description: "Logging parent/subtask timeline events", data: { taskId: task.id, parentId } }
-		);
-	}
 
 	const taskWithData = await traceAsync("task.create.refetch", () => getTaskById(orgId, task.id), {
 		description: "Fetching created task with relations",
@@ -277,10 +296,21 @@ export async function createTaskService(params: CreateTaskServiceParams) {
 	// Private tasks are never sent to GitHub.
 	if (!skipGithubSync && taskWithData?.visible === "public") {
 		try {
-			await traceAsync("task.create.github_sync", () => createGithubIssueForTask(orgId, taskWithData), {
-				description: "Syncing task to GitHub (if linked)",
-				data: { orgId, category, taskId: task.id },
-			});
+			const linked = await traceAsync(
+				"task.create.github_sync",
+				() => createGithubIssueForTask(orgId, taskWithData),
+				{
+					description: "Syncing task to GitHub (if linked)",
+					data: { orgId, category, taskId: task.id },
+				}
+			);
+			// The CREATE_TASK above went out before the link existed.
+			const linkedTask = linked ? await getTaskById(orgId, task.id) : null;
+			if (linkedTask) {
+				const update = { type: "UPDATE_TASK" as ServerEventBaseMessage["type"], data: linkedTask };
+				sseBroadcastToRoom(orgId, `tasks;task:${task.id}`, update, undefined, true);
+				sseBroadcastPublic(orgId, { ...update, data: toPublicTask(linkedTask) });
+			}
 		} catch (err) {
 			// The task already exists: failing the request here would make callers retry and create a duplicate.
 			console.error("[task.create] Failed to create GitHub issue", { orgId, taskId: task.id, error: err });

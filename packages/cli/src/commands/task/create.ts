@@ -7,6 +7,7 @@ import {
 	askText,
 	canPrompt,
 	choicesFrom,
+	cliBin,
 	pickCategory,
 	pickRelease,
 	printTip,
@@ -134,8 +135,21 @@ async function createTask(title: string, orgId: string, opts: CreateOptions): Pr
 	}
 	const visibility = created.visible ? pc.dim(` (${created.visible})`) : "";
 	console.log(`${pc.green("✓")} Created ${pc.bold(created.title)}${visibility}`);
-	if (visible === "public" && created.visible === "private") {
-		console.log(pc.yellow("Created as private: this organization's public page is turned off."));
+	const taskRef = `${created.shortId} --org ${created.orgSlug}`;
+	if (created.visible === "private") {
+		if (visible === "public") {
+			console.log(pc.yellow("Created as private: this organization's public page is turned off."));
+		}
+		// A private task has no public page, so its portal URL would only lead to "not found".
+		console.log(pc.dim(`View it with: ${cliBin()} task view ${taskRef}`));
+		return;
+	}
+	if (created.visible === undefined && visible !== "public") {
+		console.log(
+			pc.yellow(
+				`This server is too old to create private tasks, so this one is public. To hide it: ${cliBin()} task update ${taskRef} --visible private`
+			)
+		);
 	}
 	console.log(pc.dim(created.publicPortalUrl));
 }
