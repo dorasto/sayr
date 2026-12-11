@@ -202,6 +202,8 @@ export interface RecommendedRelation {
 	type: "related" | "blocking" | "duplicate";
 	title: string;
 	shortId: number | null;
+	/** Why the model linked the two tasks, in a few words. */
+	reason?: string;
 }
 
 /**

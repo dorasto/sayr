@@ -1449,11 +1449,21 @@ export interface SimilarTask {
 	similarity: number;
 }
 
+/** How far above the org's average similarity a task must score to count as similar (standard deviations). */
+const SIMILARITY_MIN_DEVIATIONS = 2;
+/** Below this many tasks the average says too little, so the cutoff is skipped. */
+const SIMILARITY_MIN_SAMPLE = 10;
+
 /**
  * Finds the org's tasks most semantically similar to a given embedding
  * vector, via pgvector's cosine-distance operator (`<=>`). Returns tasks
  * with no embedding yet excluded (nothing to compare). `similarity` is
  * `1 - cosine_distance`, so 1.0 = identical, 0.0 = unrelated.
+ *
+ * Only tasks that stand out from the rest of the org are returned. Nearest
+ * neighbors alone always fills `limit`, however unrelated they are, and a
+ * fixed cutoff doesn't work because scores bunch together differently per
+ * model and per org. So the result is often short, or empty.
  *
  * Used by the Recommendations feature (apps/backend/routes/api/internal/v1/ai/recommendations.ts)
  * to shortlist relation (duplicate/blocking/related) candidates — replaces
@@ -1473,43 +1483,62 @@ export async function findSimilarTasks(
 		conditions.push(sql`${schema.task.id} != ${options.excludeTaskId}`);
 	}
 
+	const similarity = sql<number>`1 - (${schema.task.embedding} <=> ${vectorLiteral}::vector)`;
+	// The window functions cover every matching task, not just the ones within `limit`.
 	const rows = await db
 		.select({
 			id: schema.task.id,
 			title: schema.task.title,
 			shortId: schema.task.shortId,
 			status: schema.task.status,
-			similarity: sql<number>`1 - (${schema.task.embedding} <=> ${vectorLiteral}::vector)`,
+			similarity,
+			average: sql<number>`avg(${similarity}) over ()`,
+			deviation: sql<number | null>`stddev_samp(${similarity}) over ()`,
+			total: sql<number>`(count(*) over ())::int`,
 		})
 		.from(schema.task)
 		.where(and(...conditions))
 		.orderBy(sql`${schema.task.embedding} <=> ${vectorLiteral}::vector`)
 		.limit(limit);
 
-	return rows;
+	return rows
+		.filter(
+			(r) =>
+				r.total < SIMILARITY_MIN_SAMPLE ||
+				r.similarity >= r.average + SIMILARITY_MIN_DEVIATIONS * (r.deviation ?? 0)
+		)
+		.map(({ average: _average, deviation: _deviation, total: _total, ...similar }) => similar);
 }
 
-/**
- * Batch-fetches just the label ids + category id for a set of tasks —
- * everything the Recommendations evidence layer needs ("N similar tasks
- * used this label") and nothing else, so it stays cheap even for the
- * nearest-neighbor set on every recommendations call.
- */
-export async function getTaskLabelCategorySummaries(
+/** What the Recommendations feature needs to know about each similar task. */
+export interface SimilarTaskDetails {
+	labelIds: string[];
+	categoryId: string | null;
+	status: string;
+	description: schema.taskType["description"];
+}
+
+/** Batch-fetches the label ids, category, status and description of a set of tasks. */
+export async function getSimilarTaskDetails(
 	orgId: string,
 	taskIds: string[]
-): Promise<Map<string, { labelIds: string[]; categoryId: string | null }>> {
-	const map = new Map<string, { labelIds: string[]; categoryId: string | null }>();
+): Promise<Map<string, SimilarTaskDetails>> {
+	const map = new Map<string, SimilarTaskDetails>();
 	if (taskIds.length === 0) return map;
 
 	const tasks = await db.query.task.findMany({
 		where: (t) => and(eq(t.organizationId, orgId), inArray(t.id, taskIds)),
-		columns: { id: true, category: true },
+		columns: { id: true, category: true, status: true, description: true },
 		with: { labels: { with: { label: { columns: { id: true } } } } },
 	});
 
 	for (const t of tasks) {
-		map.set(t.id, { labelIds: t.labels.map((assignment) => assignment.label.id), categoryId: t.category ?? null });
+		map.set(t.id, {
+			labelIds: t.labels.map((assignment) => assignment.label.id),
+			categoryId: t.category ?? null,
+			status: t.status,
+			description: t.description,
+		});
 	}
 	return map;
 }
