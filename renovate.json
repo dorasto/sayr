@@ -185,6 +185,12 @@
       "addLabels": ["paseo-plugin-release:skip"]
     },
     {
+      "description": "Same for the published SDK.",
+      "matchFileNames": ["packages/public/**"],
+      "matchDepTypes": ["devDependencies"],
+      "addLabels": ["sdk-release:skip"]
+    },
+    {
       "description": "apps/landing is excluded from the CI build (pre-existing shiki/rolldown WASM failure), so a green check proves nothing for it.",
       "matchFileNames": ["apps/landing/**"],
       "addLabels": ["needs-manual-check"]

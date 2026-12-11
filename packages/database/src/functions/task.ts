@@ -1,4 +1,5 @@
-import { resolveOrgAiStatus } from "@repo/util";
+import { isAiAllowedForOrg } from "@repo/edition";
+import { isAiFeatureEnabled, resolveOrgAiStatus } from "@repo/util";
 import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { NodeJSON } from "../../schema";
 import { taskComment } from "../../schema/taskComment.schema";
@@ -110,6 +111,7 @@ type RelatedTaskSummary = {
 type PublicTaskInput = {
 	labels: ({ visible: string } | null)[];
 	parent?: { visible: string } | null;
+	parentId?: string | null;
 	subtasks?: { visible: string }[];
 	subtaskCount?: number;
 	relations?: { task: { visible: string } }[];
@@ -123,7 +125,7 @@ type PublicTaskInput = {
  * what anonymous callers may see — used for every public SSE broadcast and
  * the public portal loader:
  * - labels: public ones only
- * - parent: kept only when the parent task is itself public
+ * - parent / parentId: kept only when the parent task is itself public
  * - subtasks / subtaskCount / relations: only entries whose other task is public
  * - raw relationsAsSource / relationsAsTarget join rows: dropped
  * - linked PR: body blanked (see `toPublicPullRequest`)
@@ -138,6 +140,7 @@ export function toPublicTask<T extends PublicTaskInput>(task: T): Omit<T, "relat
 		...rest,
 		labels: rest.labels.filter(isPublic),
 		parent: isPublic(rest.parent) ? rest.parent : null,
+		parentId: isPublic(rest.parent) ? rest.parentId : null,
 		...(subtasks && { subtasks, subtaskCount: subtasks.length }),
 		...(rest.relations && { relations: rest.relations.filter((relation) => isPublic(relation.task)) }),
 		...(rest.githubPullRequest && { githubPullRequest: toPublicPullRequest(rest.githubPullRequest) }),
@@ -306,6 +309,9 @@ export async function getTaskById(orgId: string, Id: string) {
 	};
 }
 
+/** The database, or an open transaction: lets a caller commit several of these writes together. */
+type DbExecutor = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 /**
  * Creates a new task in a project, automatically assigning
  * the next available shortId scoped to that project.
@@ -345,10 +351,11 @@ export async function createTask(
 		visible?: schema.taskType["visible"];
 		parentId?: string | null;
 	},
-	createdBy?: string | null
+	createdBy?: string | null,
+	executor: DbExecutor = db
 ) {
 	// Get highest existing shortId for this project
-	const [max] = (await db
+	const [max] = (await executor
 		.select({ max: sql<number>`MAX(${schema.task.shortId})` })
 		.from(schema.task)
 		.where(eq(schema.task.organizationId, orgId))) || [{ max: 0 }];
@@ -356,7 +363,7 @@ export async function createTask(
 	const nextShortId = (max?.max ?? 0) + 1;
 
 	// Insert the new task
-	const [task] = await db
+	const [task] = await executor
 		.insert(schema.task)
 		.values({
 			organizationId: orgId,
@@ -387,9 +394,10 @@ export async function addLogEventTask(
 	fromValue?: unknown,
 	toValue?: unknown,
 	actorId?: string,
-	content?: NodeJSON
+	content?: NodeJSON,
+	executor: DbExecutor = db
 ) {
-	const [event] = await db
+	const [event] = await executor
 		.insert(taskTimeline)
 		.values({
 			taskId: task_id,
@@ -1402,20 +1410,35 @@ export async function updateTaskEmbedding(orgId: string, taskId: string, embeddi
 		.where(and(eq(schema.task.organizationId, orgId), eq(schema.task.id, taskId)));
 }
 
+/** The recommendation kinds that read `task.embedding` (see the recommendations route in apps/backend). */
+const EMBEDDING_FEATURE_IDS = ["recommend-relations", "recommend-labels", "recommend-category"];
+
 /**
- * Whether an org's task text may be sent to the embedding provider. Embedding
- * is an AI feature, so an org that switched AI off (`settings.ai.disabled`,
- * resolved the same way as the AI route gate) must not have its task content
- * leave the instance. Checked at the `embed_task` enqueue sites and again in
- * the worker. Edition gating (`semanticSearchEnabled`) is separate.
+ * Whether an org's task text may be sent to the embedding provider. Embeddings
+ * only feed AI recommendations, so this applies the same checks as the AI route
+ * gate (apps/backend/lib/ai/gate.ts): the plan includes AI, the org hasn't
+ * switched AI off and isn't rate limited, and a feature that uses them is on.
+ */
+export function canEmbedTasks(org: Pick<schema.organizationType, "plan" | "settings">): boolean {
+	if (!isAiAllowedForOrg(org.plan)) return false;
+	const { aiDisabled, aiRateLimited } = resolveOrgAiStatus(org.settings);
+	if (aiDisabled || aiRateLimited) return false;
+	return (
+		isAiFeatureEnabled(org.settings, "recommendations") &&
+		EMBEDDING_FEATURE_IDS.some((id) => isAiFeatureEnabled(org.settings, id))
+	);
+}
+
+/**
+ * `canEmbedTasks` for an org id. Checked at the `embed_task` enqueue sites and
+ * again in the worker. Edition gating (`semanticSearchEnabled`) is separate.
  */
 export async function isTaskEmbeddingAllowedForOrg(orgId: string): Promise<boolean> {
 	const org = await db.query.organization.findFirst({
 		where: (o) => eq(o.id, orgId),
-		columns: { settings: true },
+		columns: { plan: true, settings: true },
 	});
-	if (!org) return false;
-	return !resolveOrgAiStatus(org.settings).aiDisabled;
+	return org ? canEmbedTasks(org) : false;
 }
 
 export interface SimilarTask {
@@ -1426,11 +1449,21 @@ export interface SimilarTask {
 	similarity: number;
 }
 
+/** How far above the org's average similarity a task must score to count as similar (standard deviations). */
+const SIMILARITY_MIN_DEVIATIONS = 2;
+/** Below this many tasks the average says too little, so the cutoff is skipped. */
+const SIMILARITY_MIN_SAMPLE = 10;
+
 /**
  * Finds the org's tasks most semantically similar to a given embedding
  * vector, via pgvector's cosine-distance operator (`<=>`). Returns tasks
  * with no embedding yet excluded (nothing to compare). `similarity` is
  * `1 - cosine_distance`, so 1.0 = identical, 0.0 = unrelated.
+ *
+ * Only tasks that stand out from the rest of the org are returned. Nearest
+ * neighbors alone always fills `limit`, however unrelated they are, and a
+ * fixed cutoff doesn't work because scores bunch together differently per
+ * model and per org. So the result is often short, or empty.
  *
  * Used by the Recommendations feature (apps/backend/routes/api/internal/v1/ai/recommendations.ts)
  * to shortlist relation (duplicate/blocking/related) candidates — replaces
@@ -1450,43 +1483,62 @@ export async function findSimilarTasks(
 		conditions.push(sql`${schema.task.id} != ${options.excludeTaskId}`);
 	}
 
+	const similarity = sql<number>`1 - (${schema.task.embedding} <=> ${vectorLiteral}::vector)`;
+	// The window functions cover every matching task, not just the ones within `limit`.
 	const rows = await db
 		.select({
 			id: schema.task.id,
 			title: schema.task.title,
 			shortId: schema.task.shortId,
 			status: schema.task.status,
-			similarity: sql<number>`1 - (${schema.task.embedding} <=> ${vectorLiteral}::vector)`,
+			similarity,
+			average: sql<number>`avg(${similarity}) over ()`,
+			deviation: sql<number | null>`stddev_samp(${similarity}) over ()`,
+			total: sql<number>`(count(*) over ())::int`,
 		})
 		.from(schema.task)
 		.where(and(...conditions))
 		.orderBy(sql`${schema.task.embedding} <=> ${vectorLiteral}::vector`)
 		.limit(limit);
 
-	return rows;
+	return rows
+		.filter(
+			(r) =>
+				r.total < SIMILARITY_MIN_SAMPLE ||
+				r.similarity >= r.average + SIMILARITY_MIN_DEVIATIONS * (r.deviation ?? 0)
+		)
+		.map(({ average: _average, deviation: _deviation, total: _total, ...similar }) => similar);
 }
 
-/**
- * Batch-fetches just the label ids + category id for a set of tasks —
- * everything the Recommendations evidence layer needs ("N similar tasks
- * used this label") and nothing else, so it stays cheap even for the
- * nearest-neighbor set on every recommendations call.
- */
-export async function getTaskLabelCategorySummaries(
+/** What the Recommendations feature needs to know about each similar task. */
+export interface SimilarTaskDetails {
+	labelIds: string[];
+	categoryId: string | null;
+	status: string;
+	description: schema.taskType["description"];
+}
+
+/** Batch-fetches the label ids, category, status and description of a set of tasks. */
+export async function getSimilarTaskDetails(
 	orgId: string,
 	taskIds: string[]
-): Promise<Map<string, { labelIds: string[]; categoryId: string | null }>> {
-	const map = new Map<string, { labelIds: string[]; categoryId: string | null }>();
+): Promise<Map<string, SimilarTaskDetails>> {
+	const map = new Map<string, SimilarTaskDetails>();
 	if (taskIds.length === 0) return map;
 
 	const tasks = await db.query.task.findMany({
 		where: (t) => and(eq(t.organizationId, orgId), inArray(t.id, taskIds)),
-		columns: { id: true, category: true },
+		columns: { id: true, category: true, status: true, description: true },
 		with: { labels: { with: { label: { columns: { id: true } } } } },
 	});
 
 	for (const t of tasks) {
-		map.set(t.id, { labelIds: t.labels.map((assignment) => assignment.label.id), categoryId: t.category ?? null });
+		map.set(t.id, {
+			labelIds: t.labels.map((assignment) => assignment.label.id),
+			categoryId: t.category ?? null,
+			status: t.status,
+			description: t.description,
+		});
 	}
 	return map;
 }

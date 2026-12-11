@@ -14,8 +14,6 @@ import type { ServerEventBaseMessage } from "@/routes/events/types";
  *  - There is no excluded client: the web router skips the browser tab that
  *    made the request (it already applied the change locally), but an API caller
  *    has no tab to skip, so every connected client is notified.
- *  - Removing a label broadcasts to the org room; the web router sends nothing
- *    for that (its page updates from the response).
  *  - A comment is announced on the public room whenever the comment's stored
  *    visibility is public. The web router decides from the request body on
  *    create (so a create that omits `visibility` — stored as public — isn't
@@ -45,9 +43,21 @@ export function broadcastReleaseTasksClosed(orgId: string, taskIds: string[]) {
 	sseBroadcastToRoom(orgId, "tasks", { type: "UPDATE_TASK" as ReleaseEvent, data: { taskIds, status: "done" } });
 }
 
-/** Labels added to or removed from a release: the org room only (labels aren't shown publicly). */
-export function broadcastReleaseLabelsChanged(orgId: string, releaseId: string) {
-	sseBroadcastToRoom(orgId, "releases", { type: "UPDATE_RELEASES" as ReleaseEvent, data: { releaseId } });
+/**
+ * A label added to or removed from a release: the org room, and the public room only for a public label (the public
+ * API returns those).
+ */
+export function broadcastReleaseLabelsChanged(
+	orgId: string,
+	releaseId: string,
+	labelVisibility: schema.labelType["visible"],
+	excludeClientId?: string
+) {
+	const message = { type: "UPDATE_RELEASES" as ReleaseEvent, data: { releaseId } };
+	sseBroadcastToRoom(orgId, "releases", message, excludeClientId);
+	if (labelVisibility === "public") {
+		sseBroadcastPublic(orgId, { ...message }, excludeClientId);
+	}
 }
 
 /** A pull request linked to or unlinked from a release: the org and public rooms. */

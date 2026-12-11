@@ -3,11 +3,12 @@ import type { RequestyModelId } from "@repo/ai";
 import { recommendationsPrompt } from "@repo/ai-prompts";
 import {
 	db,
+	extractUserMentions,
 	findSimilarTasks,
 	getLabels,
 	getReleases,
+	getSimilarTaskDetails,
 	getTaskById,
-	getTaskLabelCategorySummaries,
 	getTaskTimeline,
 	type schema,
 	searchTasksByOrganization,
@@ -19,6 +20,19 @@ import { z } from "zod";
 import type { AppEnv } from "@/index";
 import { buildTimelineLine } from "../../../../../lib/ai/format-timeline";
 import { checkAiFeatureAccess } from "../../../../../lib/ai/gate";
+import {
+	buildFrequencyEvidence,
+	canSuggestLabel,
+	isClosedStatus,
+	isOpenRelease,
+	isRelationPossible,
+	mentionsPerson,
+	optionRef,
+	resolveOption,
+	scoreOverlap,
+	tokenize,
+	uniqueIds,
+} from "../../../../../lib/ai/recommendation-rules";
 import { runAiStructuredFeature } from "../../../../../lib/ai/structured-runner";
 import { errorResponse } from "../../../../../responses";
 
@@ -34,18 +48,23 @@ export const recommendationsRoute = new Hono<AppEnv>();
 const RECOMMENDATIONS_MODEL: RequestyModelId = "mistral/mistral-small-latest";
 const CACHE_TTL_SECONDS = 60 * 60 * 24;
 /**
- * How many nearest-neighbor tasks to consider — both as relation
+ * How many similar tasks to consider at most — both as relation
  * (duplicate/blocking/related) candidates and as the evidence base for
  * label/category suggestions ("N of these used label X"). Ranked by real
  * semantic similarity (task.embedding, pgvector) when the current task has
- * one; falls back to a local word-overlap prefilter over a recent-tasks
- * window when it doesn't (not yet processed by the embed_task background
- * job, or self-hosted without the pgvector extension available).
+ * one, keeping only tasks that stand out from the rest of the org. Falls back
+ * to a local word-overlap prefilter over a recent-tasks window when it
+ * doesn't (not yet processed by the embed_task background job, or self-hosted
+ * without the pgvector extension available).
  */
 const NEIGHBOR_COUNT = 12;
 /** How many recent org tasks to pull for the word-overlap fallback path. */
 const RELATION_CANDIDATE_POOL_SIZE = 50;
 
+/** How much of another task's or release's description the model sees. */
+const EXCERPT_LENGTH = 200;
+
+const PRIORITY_OPTIONS = ["low", "medium", "high", "urgent"] as const;
 const RELATION_TYPES = ["related", "blocking", "duplicate"] as const;
 
 const requestSchema = z.object({
@@ -65,7 +84,7 @@ interface RecommendationsResult {
 	priority: string | null;
 	categoryId: string | null;
 	releaseId: string | null;
-	relations: { taskId: string; type: string; title: string; shortId: number | null }[];
+	relations: { taskId: string; type: string; title: string; shortId: number | null; reason?: string }[];
 	status: RecommendedStatus | null;
 	reasoning?: string;
 	systemPrompt?: string;
@@ -122,23 +141,21 @@ function isPrMergedSignal(item: Awaited<ReturnType<typeof getTaskTimeline>>[numb
  * somewhere but the status hasn't caught up), todo/in-progress → done (the
  * linked PR merged).
  */
-async function computeStatusSuggestion(
-	orgId: string,
-	taskId: string,
-	task: NonNullable<Awaited<ReturnType<typeof getTaskById>>>
-): Promise<RecommendedStatus | null> {
+function computeStatusSuggestion(
+	task: NonNullable<Awaited<ReturnType<typeof getTaskById>>>,
+	timeline: Awaited<ReturnType<typeof getTaskTimeline>>
+): RecommendedStatus | null {
 	const suggestsInProgress = task.status === "backlog" || task.status === "todo";
 	const suggestsDone = task.status === "todo" || task.status === "in-progress";
 	if (!suggestsInProgress && !suggestsDone) return null;
 
 	// Cheap out on the "done" case when the task's directly linked PR is
-	// already known to be merged — no need to touch the timeline at all.
+	// already known to be merged — no need to look at the timeline at all.
 	if (suggestsDone && task.githubPullRequest?.merged) {
 		const pr = task.githubPullRequest;
 		return { value: "done", reason: `Linked PR #${pr.prNumber} ("${pr.title}") was merged` };
 	}
 
-	const timeline = await getTaskTimeline(orgId, taskId);
 	const labelMap = new Map<string, string>();
 	const assigneeMap = new Map<string, string>();
 	// Timeline is oldest → newest; walk newest-first so the reported reason
@@ -158,82 +175,21 @@ async function computeStatusSuggestion(
 	return null;
 }
 
-const STOPWORDS = new Set([
-	"the",
-	"a",
-	"an",
-	"and",
-	"or",
-	"to",
-	"of",
-	"in",
-	"on",
-	"for",
-	"is",
-	"are",
-	"this",
-	"that",
-	"with",
-	"as",
-	"at",
-	"by",
-	"from",
-	"it",
-	"be",
-	"was",
-	"were",
-]);
-
-function tokenize(text: string): Set<string> {
-	return new Set(
-		text
-			.toLowerCase()
-			.split(/[^a-z0-9]+/)
-			.filter((w) => w.length > 2 && !STOPWORDS.has(w))
-	);
+interface Neighbor {
+	id: string;
+	title: string;
+	shortId: number | null;
+	status: string | null;
+	excerpt: string;
+	labelIds: string[];
+	categoryId: string | null;
 }
 
-/**
- * Cheap local relevance score between the current task and a relation
- * candidate — normalised word overlap over their titles, no embeddings (see
- * the AI-epic plan's duplicate-detection note: stay realistic/cheap at this
- * scale, an embeddings + vector column setup is a bigger lift than the
- * candidate pool here warrants).
- */
-function scoreOverlap(sourceWords: Set<string>, candidateTitle: string): number {
-	const candidateWords = tokenize(candidateTitle);
-	if (candidateWords.size === 0 || sourceWords.size === 0) return 0;
-	let overlap = 0;
-	for (const w of candidateWords) if (sourceWords.has(w)) overlap++;
-	return overlap / Math.sqrt(sourceWords.size * candidateWords.size);
-}
-
-type Neighbor = { id: string; title: string; shortId: number | null; labelIds: string[]; categoryId: string | null };
-
-/**
- * Turns nearest-neighbor co-occurrence into explicit facts for the prompt —
- * "N of the M most similar tasks used X" — instead of asking the model to
- * infer relevance from raw text alone. This is what grounds label/category
- * suggestions in actual historical data (the user's own example: "9 other
- * tasks that were semi related to this task used this label").
- */
-function buildFrequencyEvidence<T extends { id: string; name: string }>(
-	neighbors: Neighbor[],
-	getIds: (n: Neighbor) => string[],
-	candidates: T[]
-): string | null {
-	if (neighbors.length === 0) return null;
-	const freq = new Map<string, number>();
-	for (const n of neighbors) {
-		for (const id of getIds(n)) freq.set(id, (freq.get(id) ?? 0) + 1);
-	}
-	const lines = candidates
-		.map((c) => ({ c, count: freq.get(c.id) ?? 0 }))
-		.filter((e) => e.count > 0)
-		.sort((a, b) => b.count - a.count)
-		.map((e) => `- "${e.c.name}" appears on ${e.count}/${neighbors.length} similar tasks`);
-	if (lines.length === 0) return null;
-	return `Evidence from the ${neighbors.length} most similar tasks in this organisation:\n${lines.join("\n")}`;
+/** One-line start of a rich-text description, so the model isn't judging an option by its name alone. */
+function excerpt(description: schema.NodeJSON | null | undefined): string {
+	if (!description) return "";
+	const text = extractPlainText(description).replace(/\s+/g, " ").trim();
+	return text.length > EXCERPT_LENGTH ? `${text.slice(0, EXCERPT_LENGTH)}…` : text;
 }
 
 recommendationsRoute.post("/", async (c) => {
@@ -289,17 +245,38 @@ recommendationsRoute.post("/", async (c) => {
 		return c.json(errorResponse("Task not found"), 404);
 	}
 
+	const taskIsClosed = isClosedStatus(task.status);
+	// GitHub activity decides the status suggestion and whether work has started (for labels).
+	const timeline = !taskIsClosed && (enabled.status || enabled.labels) ? await getTaskTimeline(orgId, taskId) : [];
+	// Someone is already on it: started, finished, assigned, or with linked GitHub work.
+	const taskIsPickedUp =
+		taskIsClosed ||
+		task.status === "in-progress" ||
+		(task.assignees ?? []).length > 0 ||
+		Boolean(task.githubPullRequest) ||
+		timeline.some(isInProgressSignal);
+
 	const descriptionText = task.description ? extractPlainText(task.description) : "No description provided.";
 
+	const mentionedUserIds = new Set(extractUserMentions(task.description));
+	const taskText = `${task.title ?? ""}\n${descriptionText}`;
+
 	// ---- Status: rule-based, computed independently of the LLM call below ----
-	const statusSuggestion = enabled.status ? await computeStatusSuggestion(orgId, taskId, task) : null;
+	const statusSuggestion = enabled.status ? computeStatusSuggestion(task, timeline) : null;
 
 	// ---- Nearest-neighbor tasks: relation candidates + label/category evidence ----
 	// Computed once, up front — both the relations kind and the evidence lines
 	// appended to the labels/category sections below read from this same set.
 	let neighbors: Neighbor[] = [];
 	if (enabled.relations || enabled.labels || enabled.category) {
-		const alreadyRelatedIds = new Set((task.relations ?? []).map((r) => r.task?.id).filter(Boolean));
+		// Tasks already linked to this one, including its parent and subtasks.
+		const alreadyRelatedIds = new Set(
+			[
+				...(task.relations ?? []).map((r) => r.task?.id),
+				task.parent?.id,
+				...(task.subtasks ?? []).map((s) => s.id),
+			].filter(Boolean)
+		);
 		let candidates: { id: string; title: string; shortId: number | null }[] = [];
 
 		if (task.embedding) {
@@ -336,12 +313,14 @@ recommendationsRoute.post("/", async (c) => {
 		}
 
 		if (candidates.length > 0) {
-			const meta = await getTaskLabelCategorySummaries(
+			const meta = await getSimilarTaskDetails(
 				orgId,
 				candidates.map((t) => t.id)
 			);
 			neighbors = candidates.map((t) => ({
 				...t,
+				status: meta.get(t.id)?.status ?? null,
+				excerpt: excerpt(meta.get(t.id)?.description),
 				labelIds: meta.get(t.id)?.labelIds ?? [],
 				categoryId: meta.get(t.id)?.categoryId ?? null,
 			}));
@@ -349,7 +328,13 @@ recommendationsRoute.post("/", async (c) => {
 	}
 
 	// ---- Assemble candidate data + prompt sections, only for enabled kinds ----
-	const sections: string[] = [`Title: ${task.title}`, `Description:\n${descriptionText}`];
+	const currentLabels = (task.labels ?? []).map((l) => l.name).join(", ");
+	const currentAssignees = (task.assignees ?? []).map((a) => a.displayName || a.name || "Unknown").join(", ");
+	const sections: string[] = [
+		`Title: ${task.title}`,
+		`Description:\n${descriptionText}`,
+		`Current state:\n- Status: ${task.status}\n- Labels: ${currentLabels || "none"}\n- Assignees: ${currentAssignees || "none"}`,
+	];
 	const shape: Record<string, z.ZodTypeAny> = {};
 	const hintParts: string[] = [];
 
@@ -357,9 +342,9 @@ recommendationsRoute.post("/", async (c) => {
 	if (enabled.labels) {
 		const allLabels = await getLabels(orgId);
 		const existingIds = new Set((task.labels ?? []).map((l) => l.id));
-		candidateLabels = allLabels.filter((l) => !existingIds.has(l.id));
+		candidateLabels = allLabels.filter((l) => !existingIds.has(l.id) && canSuggestLabel(l.name, taskIsPickedUp));
 		if (candidateLabels.length > 0) {
-			let labelSection = `Available labels (pick zero or more):\n${candidateLabels.map((l, i) => `${i + 1}. id="${l.id}" name="${l.name}"`).join("\n")}`;
+			let labelSection = `Available labels (pick zero or more):\n${candidateLabels.map((l, i) => `- ${optionRef("L", i)}: ${l.name}`).join("\n")}`;
 			const evidence = buildFrequencyEvidence(
 				neighbors,
 				(n) => n.labelIds,
@@ -367,37 +352,40 @@ recommendationsRoute.post("/", async (c) => {
 			);
 			if (evidence) labelSection += `\n\n${evidence}`;
 			sections.push(labelSection);
-			shape.labelIds = z.array(z.string()).default([]);
-			hintParts.push('"labelIds": string[]');
+			shape.labels = z.array(z.object({ label: z.string(), reason: z.string().optional() })).default([]);
+			hintParts.push('"labels": {"reason": string, "label": string}[]');
 		}
 	}
 
 	let candidateAssignees: { id: string; name: string }[] = [];
-	if (enabled.assignees) {
+	if (enabled.assignees && !taskIsClosed) {
 		const existingIds = new Set((task.assignees ?? []).map((a) => a.id));
 		candidateAssignees = (access.org.members ?? [])
-			.filter((m) => !existingIds.has(m.user.id))
+			.filter((m) => !existingIds.has(m.user.id) && m.user.role !== "system")
+			.filter((m) => mentionedUserIds.has(m.user.id) || mentionsPerson(taskText, [m.user.displayName, m.user.name]))
 			.map((m) => ({ id: m.user.id, name: m.user.displayName || m.user.name || "Unknown" }));
 		if (candidateAssignees.length > 0) {
 			sections.push(
-				`Available assignees (pick zero or more, only with a concrete signal):\n${candidateAssignees.map((a, i) => `${i + 1}. id="${a.id}" name="${a.name}"`).join("\n")}`
+				`People this task mentions (pick zero or more, only if the text says they should do the work):\n${candidateAssignees.map((a, i) => `- ${optionRef("P", i)}: ${a.name}`).join("\n")}`
 			);
-			shape.assigneeIds = z.array(z.string()).default([]);
-			hintParts.push('"assigneeIds": string[]');
+			shape.assignees = z.array(z.string()).default([]);
+			hintParts.push('"assignees": string[]');
 		}
 	}
 
-	if (enabled.priority) {
-		sections.push(`Current priority: ${task.priority}`);
-		shape.priority = z.enum(["low", "medium", "high", "urgent"]).nullable().default(null);
+	// Priority, category and release are only suggested while they're empty. Asked to review a value someone
+	// already chose, the model nearly always swaps it for another one.
+	if (enabled.priority && !taskIsClosed && task.priority === "none") {
+		sections.push(`Priority: not set. Options: ${PRIORITY_OPTIONS.join(", ")}`);
+		shape.priority = z.enum(PRIORITY_OPTIONS).nullable().default(null);
 		hintParts.push('"priority": "low"|"medium"|"high"|"urgent"|null');
 	}
 
 	let candidateCategories: schema.categoryType[] = [];
-	if (enabled.category) {
+	if (enabled.category && !task.category) {
 		candidateCategories = await db.query.category.findMany({ where: (cat) => eq(cat.organizationId, orgId) });
 		if (candidateCategories.length > 0) {
-			let categorySection = `Current category: ${task.category ?? "none"}\nAvailable categories:\n${candidateCategories.map((cat, i) => `${i + 1}. id="${cat.id}" name="${cat.name}"`).join("\n")}`;
+			let categorySection = `Available categories (pick one or none):\n${candidateCategories.map((cat, i) => `- ${optionRef("C", i)}: ${cat.name}`).join("\n")}`;
 			const evidence = buildFrequencyEvidence(
 				neighbors,
 				(n) => (n.categoryId ? [n.categoryId] : []),
@@ -405,35 +393,46 @@ recommendationsRoute.post("/", async (c) => {
 			);
 			if (evidence) categorySection += `\n\n${evidence}`;
 			sections.push(categorySection);
-			shape.categoryId = z.string().nullable().default(null);
-			hintParts.push('"categoryId": string|null');
+			shape.category = z.string().nullable().default(null);
+			hintParts.push('"category": string|null');
 		}
 	}
 
 	let candidateReleases: schema.releaseType[] = [];
-	if (enabled.release) {
-		candidateReleases = await getReleases(orgId);
+	if (enabled.release && !task.releaseId) {
+		candidateReleases = (await getReleases(orgId)).filter(isOpenRelease);
 		if (candidateReleases.length > 0) {
 			sections.push(
-				`Current release: ${task.releaseId ?? "none"}\nAvailable releases:\n${candidateReleases.map((r, i) => `${i + 1}. id="${r.id}" name="${r.name}"`).join("\n")}`
+				`Available releases (pick one or none):\n${candidateReleases
+					.map((r, i) => {
+						const about = excerpt(r.description);
+						return `- ${optionRef("R", i)}: ${r.name} (${r.status})${about ? ` About: ${about}` : ""}`;
+					})
+					.join("\n")}`
 			);
-			shape.releaseId = z.string().nullable().default(null);
-			hintParts.push('"releaseId": string|null');
+			shape.release = z.string().nullable().default(null);
+			hintParts.push('"release": string|null');
 		}
 	}
 
-	let candidateRelationTasks: { id: string; title: string; shortId: number | null }[] = [];
+	let candidateRelationTasks: Neighbor[] = [];
 	if (enabled.relations) {
 		// Already computed above — real semantic nearest-neighbors when this
 		// task has an embedding, word-overlap fallback otherwise.
-		candidateRelationTasks = neighbors.map((n) => ({ id: n.id, title: n.title, shortId: n.shortId }));
+		candidateRelationTasks = neighbors;
 
 		if (candidateRelationTasks.length > 0) {
 			sections.push(
-				`Other tasks in this organisation (classify zero or more as related/blocking/duplicate):\n${candidateRelationTasks.map((t, i) => `${i + 1}. id="${t.id}" title="${t.title}"`).join("\n")}`
+				`Other tasks in this organisation (classify zero or more as related/blocking/duplicate):\n${candidateRelationTasks
+					.map(
+						(t, i) => `- ${optionRef("T", i)}: ${t.title} (${t.status})${t.excerpt ? ` About: ${t.excerpt}` : ""}`
+					)
+					.join("\n")}`
 			);
-			shape.relations = z.array(z.object({ taskId: z.string(), type: z.enum(RELATION_TYPES) })).default([]);
-			hintParts.push('"relations": {"taskId": string, "type": "related"|"blocking"|"duplicate"}[]');
+			shape.relations = z
+				.array(z.object({ task: z.string(), reason: z.string().optional(), type: z.enum(RELATION_TYPES) }))
+				.default([]);
+			hintParts.push('"relations": {"task": string, "reason": string, "type": "related"|"blocking"|"duplicate"}[]');
 		}
 	}
 
@@ -448,13 +447,13 @@ recommendationsRoute.post("/", async (c) => {
 	shape.reasoning = z.string().optional();
 	const resultSchema = z.object(shape);
 	const userPrompt = sections.join("\n\n");
-	const responseFormatHint = `{${hintParts.join(", ")}, "reasoning": string}`;
+	const responseFormatHint = `{"reasoning": string, ${hintParts.join(", ")}}`;
 
 	// Content-keyed on the assembled prompt, which already reflects the task's
 	// content AND every enabled kind's candidate set — a changed toggle, a
 	// new label/member/release, or an edited task all naturally produce a
 	// different key rather than needing explicit invalidation.
-	const contentHash = createHash("sha256").update(userPrompt).digest("hex");
+	const contentHash = createHash("sha256").update(recommendationsPrompt.systemPrompt).update(userPrompt).digest("hex");
 	const cacheKey = `ai:recommendations:${taskId}:${contentHash}`;
 
 	const result = await runAiStructuredFeature({
@@ -473,8 +472,8 @@ recommendationsRoute.post("/", async (c) => {
 		buildClickhouseMetadata: (r) => {
 			const parsed = r as Record<string, unknown>;
 			return {
-				label_count: (parsed.labelIds as string[] | undefined)?.length ?? 0,
-				assignee_count: (parsed.assigneeIds as string[] | undefined)?.length ?? 0,
+				label_count: (parsed.labels as unknown[] | undefined)?.length ?? 0,
+				assignee_count: (parsed.assignees as string[] | undefined)?.length ?? 0,
 				relation_count: (parsed.relations as unknown[] | undefined)?.length ?? 0,
 			};
 		},
@@ -490,29 +489,31 @@ recommendationsRoute.post("/", async (c) => {
 	// (the schema only constrained shape, not that ids/types are genuine).
 	const data = result.data as Record<string, unknown>;
 
-	const candidateLabelIds = new Set(candidateLabels.map((l) => l.id));
-	const candidateAssigneeIds = new Set(candidateAssignees.map((a) => a.id));
-	const candidateCategoryIds = new Set(candidateCategories.map((cat) => cat.id));
-	const candidateReleaseIds = new Set(candidateReleases.map((r) => r.id));
-	const candidateRelationById = new Map(candidateRelationTasks.map((t) => [t.id, t]));
-
-	const labelIds = ((data.labelIds as string[] | undefined) ?? []).filter((id) => candidateLabelIds.has(id));
-	const assigneeIds = ((data.assigneeIds as string[] | undefined) ?? []).filter((id) => candidateAssigneeIds.has(id));
-	const categoryId =
-		typeof data.categoryId === "string" && candidateCategoryIds.has(data.categoryId) ? data.categoryId : null;
-	const releaseId =
-		typeof data.releaseId === "string" && candidateReleaseIds.has(data.releaseId) ? data.releaseId : null;
-	const relations = ((data.relations as { taskId: string; type: string }[] | undefined) ?? [])
-		.filter((r) => candidateRelationById.has(r.taskId) && (RELATION_TYPES as readonly string[]).includes(r.type))
-		.map((r) => {
-			const candidate = candidateRelationById.get(r.taskId);
-			return { taskId: r.taskId, type: r.type, title: candidate?.title ?? "", shortId: candidate?.shortId ?? null };
+	const suggestedLabels = (data.labels as { label: string }[] | undefined) ?? [];
+	const labelIds = uniqueIds(suggestedLabels.map((l) => resolveOption("L", l.label, candidateLabels)));
+	const suggestedAssignees = (data.assignees as string[] | undefined) ?? [];
+	const assigneeIds = uniqueIds(suggestedAssignees.map((ref) => resolveOption("P", ref, candidateAssignees)));
+	const priority = PRIORITY_OPTIONS.find((option) => option === data.priority) ?? null;
+	const categoryId = resolveOption("C", data.category, candidateCategories)?.id ?? null;
+	const releaseId = resolveOption("R", data.release, candidateReleases)?.id ?? null;
+	const relations: RecommendationsResult["relations"] = [];
+	for (const r of (data.relations as { task: string; type: string; reason?: string }[] | undefined) ?? []) {
+		const candidate = resolveOption("T", r.task, candidateRelationTasks);
+		if (!candidate || !isRelationPossible(r.type, task.status, candidate.status)) continue;
+		if (relations.some((other) => other.taskId === candidate.id)) continue;
+		relations.push({
+			taskId: candidate.id,
+			type: r.type,
+			title: candidate.title,
+			shortId: candidate.shortId,
+			reason: r.reason,
 		});
+	}
 
 	const response: RecommendationsResult = {
 		labelIds,
 		assigneeIds,
-		priority: (data.priority as string | null | undefined) ?? null,
+		priority,
 		categoryId,
 		releaseId,
 		relations,

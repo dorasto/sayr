@@ -20,6 +20,7 @@
 	"dependencies": {
 		"pg": "^8.11.3",
 		"postgres": "3.4.3",
+		"@repo/edition": "workspace:*",
 		"@repo/storage": "workspace:*",
 		"@repo/util": "workspace:*",
 		"@repo/notification": "workspace:*"

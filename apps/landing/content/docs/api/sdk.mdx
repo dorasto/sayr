@@ -175,8 +175,8 @@ if (res.success) {
 ## Releases
 
 An organization's public releases: release notes, status, dates, color and icon,
-a link to the release page on Sayr, and the release's public tasks. Private tasks
-and private labels are never included.
+a link to the release page on Sayr, its public labels, and its public tasks. Private
+tasks and private labels are never included.
 
 ### List Releases (Paginated)
 
@@ -193,6 +193,7 @@ if (!res.success) return;
 for (const release of res.data.items) {
   console.log(release.name, release.status, release.releasedAt ?? release.targetDate);
   console.log(release.descriptionHtml); // release notes (also `descriptionMarkdown`)
+  console.log(release.labels.map((label) => label.name));
   console.log(release.url); // https://acme.sayr.io/releases/<slug>
 }
 ```
@@ -270,6 +271,7 @@ interface Release {
   releasedAt: string | null; // set once released
   color: string | null; // e.g. "hsla(210, 80%, 50%, 1)"
   icon: string | null;
+  labels: Label[]; // public labels only
   leadId: string | null; // user ID
   createdBy: string | null; // user ID
   createdAt: string;
@@ -282,11 +284,15 @@ interface Release {
 
 ## Authenticated User (`/me`)
 
-The `/me` namespace provides **read‑only access** to the currently
-authenticated user.
+The `/me` namespace acts as the authenticated user: read your profile and
+organizations, and create tasks.
 
 > Authentication is required  
 > Set a token using `Sayr.client.setToken(...)`.
+
+> **Keep your token on the server.** The `/v1/me` API returns private tasks and labels to
+> organization members, so don't use it to power a public site. `Sayr.org` needs no token and only
+> returns public data.
 
 ---
 
@@ -322,6 +328,47 @@ if (res.success) {
 
 ---
 
+### Create a Task
+
+```ts
+const res = await Sayr.me.createTask({
+  orgId: "acme", // organization slug or ID
+  title: "Login fails on mobile",
+  description: "Steps to reproduce: ...", // Markdown
+  priority: "high",
+  visible: "public", // omit for a private task
+});
+
+if (res.success) {
+  console.log(res.data.publicPortalUrl, res.data.visible);
+}
+```
+
+Needs a key with the `tasks.create` scope.
+
+| Option        | Description                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------------ |
+| `visible`     | `"private"` (default, organization members only) or `"public"` (anyone)                          |
+| `status`      | `backlog`, `todo`, `in-progress`, `done` or `canceled`                                           |
+| `priority`    | `none`, `low`, `medium`, `high` or `urgent`                                                      |
+| `category`    | Category ID                                                                                      |
+| `releaseId`   | Release slug or ID                                                                               |
+| `parentId`    | Short ID or ID of the parent task, to create a subtask                                           |
+| `labelIds`    | Label IDs. Also needs the `content.manageLabels` scope                                           |
+| `assigneeIds` | User IDs of organization members. Also needs the `tasks.assign` scope                            |
+
+If the organization's public page is turned off, the task is created as private even if you ask for
+`"public"`. Check `data.visible` for what was stored.
+
+> **Upgrading from 1.1 or earlier:** tasks used to be created as public. They are now private by
+> default, whichever SDK version you use. To keep creating public tasks, upgrade to 1.2 (earlier types
+> don't have the field) and pass `visible: "public"`.
+>
+> **Self-hosting?** Servers older than 0.10.0 can only create public tasks. For those, `createTask`
+> returns an error and creates nothing unless you pass `visible: "public"`.
+
+---
+
 ## Real‑Time Updates (SSE)
 
 Subscribe to public real‑time events using **Server‑Sent Events**:
@@ -335,7 +382,7 @@ Sayr.sse(org.eventsUrl, {
 ```
 
 Release events: `UPDATE_RELEASES` (a release was created, updated, published,
-or its pull requests changed) and `DELETE_RELEASE` (`data.releaseId`). Treat
+or its public labels or pull requests changed) and `DELETE_RELEASE` (`data.releaseId`). Treat
 them as a signal to refetch with `Sayr.org.release.list` / `get`.
 
 ### SSE Features
@@ -427,6 +474,7 @@ Authenticated user endpoints.
 | ----------------- | -------------------------------------- |
 | `get()`           | Fetch the authenticated user           |
 | `organizations()` | List organizations the user belongs to |
+| `createTask(input)` | Create a task (private by default)    |
 
 ---
 

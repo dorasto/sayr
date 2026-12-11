@@ -186,6 +186,12 @@ export interface Release {
     color: string | null;
     /** Icon identifier, as chosen in Sayr. */
     icon: string | null;
+    /**
+     * Public labels only, by name.
+     *
+     * @since v1.2.0
+     */
+    labels: Label[];
     /** User ID of the release lead. */
     leadId: string | null;
     /** User ID of the release's creator. */

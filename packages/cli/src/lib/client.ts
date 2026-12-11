@@ -7,7 +7,8 @@ import { DEFAULT_BASE_URL, readConfig } from "./config";
  * that never fires for `localhost` or any non-production host, so the CLI
  * always calls the full path directly.
  */
-const ME_PREFIX = "/api/public/v1/me";
+const API_PREFIX = "/api/public/v1";
+const ME_PREFIX = `${API_PREFIX}/me`;
 
 export class ApiClientError extends Error {
 	readonly code: string;
@@ -108,6 +109,36 @@ async function rawRequest<T>(path: string, opts: RequestInput): Promise<ApiSucce
 	}
 
 	return json;
+}
+
+/**
+ * Throws unless the server can create private tasks. Servers older than 0.10.0 ignore `visible` and make every task
+ * public, so this has to be settled before sending one: the API spec each server publishes lists the fields it takes.
+ * If that can't be confirmed, nothing is sent.
+ */
+export async function assertPrivateTasksSupported(): Promise<void> {
+	const { baseUrl } = await resolveConnection();
+	let spec: {
+		paths?: Record<
+			string,
+			{ post?: { requestBody?: { content?: Record<string, { schema?: { properties?: object } }> } } }
+		>;
+	} | null;
+	try {
+		const res = await fetch(`${baseUrl}${API_PREFIX}/openapi.json`);
+		spec = res.ok ? await res.json() : null;
+	} catch {
+		spec = null;
+	}
+	const fields = spec?.paths?.["/me/task"]?.post?.requestBody?.content?.["application/json"]?.schema?.properties;
+	if (fields && "visible" in fields) return;
+	throw new ApiClientError(
+		"PRIVATE_TASKS_UNSUPPORTED",
+		fields
+			? `${baseUrl} is too old to create private tasks: it would make this one public. Nothing was created. Update the server to 0.10.0 or later, or pass --visible public.`
+			: `Couldn't confirm that ${baseUrl} can create private tasks, so nothing was created. Try again, or pass --visible public to create a public one.`,
+		0
+	);
 }
 
 /** GET/POST/PATCH/DELETE against `/me/*`, returning just the `data` payload. */

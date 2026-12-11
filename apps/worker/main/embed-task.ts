@@ -13,7 +13,7 @@ import { extractPlainText } from "@repo/util";
  *
  * No-ops quietly if the task no longer exists (e.g. deleted between enqueue
  * and processing), has no meaningful text to embed, or if this edition
- * doesn't have semantic search enabled, or the org has AI disabled (defense-in-depth — the enqueue call
+ * doesn't have semantic search enabled, or the org's plan or AI settings don't allow it (defense-in-depth — the enqueue call
  * sites already gate on this; this covers stale queued jobs left over from
  * before an edition change, or a future enqueue site that forgets to check).
  */
@@ -23,9 +23,9 @@ export async function embedTaskWorker(job: JobGroups["main"] & { type: "embed_ta
 	const { orgId, taskId } = job.payload;
 	const traceAsync = createTraceAsync();
 
-	// An org with AI turned off must not have its task text sent to the
-	// embedding provider — re-checked here so jobs queued before the org
-	// switched AI off are dropped too.
+	// An org whose plan or settings don't allow AI must not have its task text
+	// sent to the embedding provider — re-checked here so jobs queued before a
+	// downgrade or settings change are dropped too.
 	if (!(await isTaskEmbeddingAllowedForOrg(orgId))) return;
 
 	const task = await getTaskById(orgId, taskId);

@@ -349,26 +349,45 @@ export function registerModalHandler(client: Client) {
 			}
 		}
 
+		// Only the person who submitted the form sees this. Removing the deferred public reply first is what lets the
+		// follow-up be ephemeral.
+		const replyPrivately = async (content: string) => {
+			if (interaction.deferred) {
+				await interaction.deleteReply();
+				await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
+				return;
+			}
+			await interaction.reply({ content, flags: MessageFlags.Ephemeral });
+		};
+
 		const categoryId = template.defaults.categoryId;
 		try {
-			const res = await Sayr.me.createTask({
+			// Discord drops an interaction that isn't acknowledged within 3 seconds, and creating a task can also wait on
+			// GitHub.
+			await interaction.deferReply();
+			const input = {
 				title,
 				description,
 				status: template.defaults.status as "backlog" | "todo" | "in-progress" | "done" | "canceled",
 				priority: template.defaults.priority as "none" | "low" | "medium" | "high" | "urgent",
 				category: categoryId === "" || categoryId === "_none_" ? undefined : categoryId,
 				orgId: settings.organizationId,
+				// The bot replies in the channel with the task's public link and only posts updates for public tasks.
+				// Tasks are private by default, so ask for public. (Kept in a variable because the installed SDK's
+				// types don't have `visible` yet; it's sent as is.)
+				visible: "public" as const,
 				integration: {
 					id: settings.integrationId,
 					name: "discordbot",
 					platform: "first-party",
 				},
 				createdBy: {
-					type: "discord",
+					type: "discord" as const,
 					userId: interaction.user.id,
 					name: interaction.user.username,
 				}
-			});
+			};
+			const res = await Sayr.me.createTask(input);
 
 			if (res.success !== true) {
 				console.error(
@@ -380,15 +399,22 @@ export function registerModalHandler(client: Client) {
 						error: res.error,
 					})
 				);
-				await interaction.reply({
-					content: "Oops! Something went wrong while creating your task. Try again, and if it keeps happening, let a server admin know.",
-					flags: MessageFlags.Ephemeral,
-				});
+				await replyPrivately(
+					"Oops! Something went wrong while creating your task. Try again, and if it keeps happening, let a server admin know."
+				);
+				return;
+			}
+
+			// `in`, because the installed SDK's types don't have `visible` yet.
+			if (res.data && "visible" in res.data && res.data.visible === "private") {
+				await replyPrivately(
+					"Your task has been created, but this organization's public page is turned off, so it's private and has no public link."
+				);
 				return;
 			}
 
 			if (res.data) {
-				await interaction.reply({
+				await interaction.editReply({
 					content:
 						`Your task has been created!\n\n` +
 						`Title: **${res.data.title}**\n` +
@@ -421,10 +447,11 @@ export function registerModalHandler(client: Client) {
 					error: err instanceof Error ? err.stack : String(err),
 				})
 			);
-			await interaction.reply({
-				content: "Oops! Something went wrong while creating your task. Try again, and if it keeps happening, let a server admin know.",
-				flags: MessageFlags.Ephemeral,
-			});
+			// The success message is already out: the task exists, so don't replace it with a failure.
+			if (interaction.replied) return;
+			await replyPrivately(
+				"Oops! Something went wrong while creating your task. Try again, and if it keeps happening, let a server admin know."
+			);
 		}
 	});
 }

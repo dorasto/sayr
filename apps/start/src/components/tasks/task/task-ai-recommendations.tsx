@@ -104,6 +104,31 @@ function SuggestionChip({ icon, meta, label, title, onApply, onDismiss }: Sugges
 	);
 }
 
+/**
+ * Drops suggestions the task already satisfies. Suggestions are fetched once
+ * when the task opens, so a value set by hand afterwards would otherwise still
+ * be offered.
+ */
+function withoutCurrentValues(
+	result: RecommendationsResult | null,
+	task: schema.TaskWithLabels
+): RecommendationsResult | null {
+	if (!result) return null;
+	const labelIds = new Set((task.labels ?? []).map((l) => l.id));
+	const assigneeIds = new Set((task.assignees ?? []).map((a) => a.id));
+	const relatedIds = new Set((task.relations ?? []).map((r) => r.task?.id));
+	return {
+		...result,
+		labelIds: result.labelIds.filter((id) => !labelIds.has(id)),
+		assigneeIds: result.assigneeIds.filter((id) => !assigneeIds.has(id)),
+		priority: task.priority === "none" ? result.priority : null,
+		categoryId: task.category ? null : result.categoryId,
+		releaseId: task.releaseId ? null : result.releaseId,
+		relations: result.relations.filter((r) => !relatedIds.has(r.taskId)),
+		status: result.status?.value === task.status ? null : result.status,
+	};
+}
+
 interface UseAiRecommendationsProps {
 	task: schema.TaskWithLabels;
 	orgId: string;
@@ -147,7 +172,8 @@ export function useAiRecommendations({
 	const { value: sseClientId } = useStateManagement<string>("sse-clientId", "");
 	const { execute } = useTaskFieldAction(task, tasks, setSelectedTask, setTasks, sseClientId);
 
-	const [result, setResult] = useState<RecommendationsResult | null>(null);
+	const [fetchedResult, setResult] = useState<RecommendationsResult | null>(null);
+	const result = withoutCurrentValues(fetchedResult, task);
 	const [loading, setLoading] = useState(false);
 	const [promptDebug, setPromptDebug] = useState<{
 		systemPrompt: string;
@@ -576,6 +602,7 @@ function AiRecommendationsContent({
 											icon={RELATION_ICONS[relation.type]}
 											meta={formatTaskKey(r.orgShortId, relation.shortId)}
 											label={relation.title}
+											title={relation.reason}
 											onApply={() => r.applyRelation(relation)}
 											onDismiss={() => r.dismissRelation(relation.taskId)}
 										/>

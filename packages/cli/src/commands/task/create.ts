@@ -1,12 +1,13 @@
 import type { Command } from "commander";
 import pc from "picocolors";
-import { apiRequest } from "../../lib/client";
+import { apiRequest, assertPrivateTasksSupported } from "../../lib/client";
 import {
 	askMultiSelect,
 	askSelect,
 	askText,
 	canPrompt,
 	choicesFrom,
+	cliBin,
 	pickCategory,
 	pickRelease,
 	printTip,
@@ -17,7 +18,7 @@ import { orgTipFlag, resolveOrgChoice } from "../../lib/require-org";
 import { categoryForTip, resolveCategory } from "../../lib/resolve-names";
 import { assertOneOf } from "../../lib/validate";
 import type { CreateTaskInput, TaskCreated } from "../../types";
-import { PRIORITIES, STATUSES } from "./shared";
+import { PRIORITIES, STATUSES, VISIBILITIES } from "./shared";
 
 interface CreateOptions {
 	org?: string;
@@ -26,6 +27,7 @@ interface CreateOptions {
 	priority?: string;
 	category?: string;
 	release?: string;
+	visible?: string;
 	json?: boolean;
 }
 
@@ -36,10 +38,11 @@ const DETAILS = [
 	{ key: "priority", label: "Priority" },
 	{ key: "category", label: "Category" },
 	{ key: "release", label: "Release" },
+	{ key: "visible", label: "Visibility" },
 ] as const;
 
 const GUIDED_HELP =
-	"\nGuided mode: in a terminal, run it without a title to be asked for one (then, optionally, a description, status,\npriority, category and release). Set SAYR_NO_INTERACTIVE=1 to turn the prompts off.";
+	"\nGuided mode: in a terminal, run it without a title to be asked for one (then, optionally, a description, status,\npriority, category, release and visibility). Set SAYR_NO_INTERACTIVE=1 to turn the prompts off.";
 
 /**
  * Asks for the title, then for whichever details the person wants to add. Flags already on the command line are
@@ -80,6 +83,13 @@ async function promptForTask(orgId: string, opts: CreateOptions): Promise<{ titl
 				if (release) guided.release = release;
 				break;
 			}
+			case "visible":
+				guided.visible = await askSelect({
+					message: "Visibility",
+					choices: choicesFrom(VISIBILITIES),
+					initialValue: "private",
+				});
+				break;
 		}
 	}
 	return { title, opts: guided };
@@ -94,6 +104,7 @@ function tipFlags(org: string | undefined, opts: CreateOptions): TipFlag[] {
 		["--priority", opts.priority],
 		["--category", opts.category],
 		["--release", opts.release],
+		["--visible", opts.visible],
 	];
 }
 
@@ -101,6 +112,7 @@ function tipFlags(org: string | undefined, opts: CreateOptions): TipFlag[] {
 async function createTask(title: string, orgId: string, opts: CreateOptions): Promise<void> {
 	const status = assertOneOf(opts.status, STATUSES, "--status");
 	const priority = assertOneOf(opts.priority, PRIORITIES, "--priority");
+	const visible = assertOneOf(opts.visible, VISIBILITIES, "--visible");
 	// `--category` takes a name or an id; the API only knows ids. (A UUID is sent untouched, with no lookup.)
 	const category = opts.category === undefined ? undefined : await resolveCategory(orgId, opts.category, "--category");
 
@@ -112,15 +124,26 @@ async function createTask(title: string, orgId: string, opts: CreateOptions): Pr
 		priority,
 		category,
 		releaseId: opts.release,
+		visible,
 	};
 
+	if (visible !== "public") await assertPrivateTasksSupported();
 	const created = await apiRequest<TaskCreated>("/task", { method: "POST", body });
 
 	if (opts.json) {
 		printJson(created);
 		return;
 	}
-	console.log(`${pc.green("✓")} Created ${pc.bold(created.title)}`);
+	const visibility = created.visible ? pc.dim(` (${created.visible})`) : "";
+	console.log(`${pc.green("✓")} Created ${pc.bold(created.title)}${visibility}`);
+	if (created.visible === "private") {
+		if (visible === "public") {
+			console.log(pc.yellow("Created as private: this organization's public page is turned off."));
+		}
+		// A private task has no public page, so its portal URL would only lead to "not found".
+		console.log(pc.dim(`View it with: ${cliBin()} task view ${created.shortId} --org ${created.orgSlug}`));
+		return;
+	}
 	console.log(pc.dim(created.publicPortalUrl));
 }
 
@@ -136,6 +159,7 @@ export function registerCreateCommand(task: Command): void {
 		.option("--priority <priority>", `Task priority (${PRIORITIES.join(", ")})`)
 		.option("--category <category>", "Category name or id")
 		.option("--release <release>", "Release slug or id")
+		.option("--visible <visibility>", `Who can see it (${VISIBILITIES.join(", ")}; default: private)`)
 		.option("--json", "Output raw JSON")
 		.addHelpText("after", GUIDED_HELP)
 		.action(async (title: string | undefined, opts: CreateOptions, command: Command) => {

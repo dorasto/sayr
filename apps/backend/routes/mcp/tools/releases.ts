@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
-import { getRelease, getReleases, type schema } from "@repo/database";
+import { getLabelsForReleases, getRelease, getReleases, type schema } from "@repo/database";
 import type { ApiKeyScope } from "@repo/util";
 import { z } from "zod";
 import { resolveReleaseId } from "../../../lib/apiRefs";
@@ -70,7 +70,7 @@ export function registerReleaseTools(server: McpServer, claims: McpUserClaims | 
 		"list_releases",
 		{
 			title: "List releases",
-			description: "List an organization's releases, optionally filtered by status.",
+			description: "List an organization's releases with their label names, optionally filtered by status.",
 			inputSchema: z.object({
 				org: orgArg,
 				status: z.enum(RELEASE_STATUSES).optional().describe("Only return releases in this status."),
@@ -82,7 +82,16 @@ export function registerReleaseTools(server: McpServer, claims: McpUserClaims | 
 			if ("error" in g) return g.error;
 
 			const releases = await getReleases(g.orgId, status);
-			return toolJson(releases.map(releaseSummary));
+			const labels = await getLabelsForReleases(
+				g.orgId,
+				releases.map((release) => release.id)
+			);
+			return toolJson(
+				releases.map((release) => ({
+					...releaseSummary(release),
+					labels: (labels.get(release.id) ?? []).map((label) => label.name),
+				}))
+			);
 		}
 	);
 

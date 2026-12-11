@@ -1,5 +1,5 @@
 {
-	"lastUpdated": "2026-08-23",
+	"lastUpdated": "2026-12-11",
 	"subprocessors": [
 		{
 			"name": "Zerops",
@@ -114,9 +114,9 @@
 		{
 			"name": "Mistral",
 			"type": "AI Processing",
-			"purpose": "Large language model inference for AI-powered features (task summarization and related AI capabilities), accessed via our Requesty gateway",
-			"dataProcessed": "Task titles, descriptions, comments, and timeline activity submitted to the AI summarization endpoint",
-			"dataSharedWhen": "Only when AI features are enabled and a user requests an AI task summary",
+			"purpose": "AI models for task summaries, recommendations and release notes (through our Requesty gateway), and for finding similar tasks (sent directly to Mistral)",
+			"dataProcessed": "Task titles, descriptions, comments, and timeline activity submitted to AI features",
+			"dataSharedWhen": "Only for organizations on a plan with AI and with AI features enabled: when a user requests an AI feature, and automatically when a task is created or its title or description is edited, to power recommendations",
 			"location": "EU (France)",
 			"website": "https://mistral.ai",
 			"dpaUrl": "https://mistral.ai/terms/#data-processing-agreement"

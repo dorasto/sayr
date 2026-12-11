@@ -28,6 +28,7 @@ export type PublicTaskSource = Pick<
 	createdBy: schema.UserSummary | null;
 	category: schema.categoryType | null;
 	labels: schema.labelType[];
+	parent: Partial<Pick<schema.taskType, "visible">> | null;
 };
 
 /** URL of a task's page on the org's public portal. */
@@ -38,6 +39,11 @@ export function publicTaskUrl(orgSlug: string, shortId: number | null): string {
 /** URL of a release's page on the org's public portal. */
 export function publicReleaseUrl(orgSlug: string, releaseSlug: string): string {
 	return publicPortalUrl(orgSlug, `/releases/${encodeURIComponent(releaseSlug)}`);
+}
+
+/** A task's `parentId`, or `null` when the parent is private: its id would reveal that it exists. */
+export function publicParentId(task: Pick<PublicTaskSource, "parentId" | "parent">): string | null {
+	return task.parent?.visible === "public" ? task.parentId : null;
 }
 
 /**
@@ -61,7 +67,7 @@ export function toPublicApiTask(task: PublicTaskSource, orgSlug: string) {
 		labels: task.labels.filter((label) => label.visible === "public"),
 		releaseId: task.releaseId,
 		voteCount: task.voteCount,
-		parentId: task.parentId,
+		parentId: publicParentId(task),
 		descriptionHtml: task.description && prosekitJSONToHTML(task.description),
 		descriptionMarkdown: task.description && prosekitJSONToMarkdown(task.description),
 		url: publicTaskUrl(orgSlug, task.shortId),
@@ -70,13 +76,15 @@ export function toPublicApiTask(task: PublicTaskSource, orgSlug: string) {
 
 /**
  * A release as the public release endpoints return it: the release row (linked pull requests, when loaded, without
- * their `body`), its description rendered to HTML and Markdown (`""` when unset), and its public portal URL.
+ * their `body`), its description rendered to HTML and Markdown (`""` when unset), its public labels (pass all of
+ * them: private ones are dropped here) and its public portal URL.
  */
 export function toPublicApiRelease<
 	T extends Pick<schema.releaseType, "slug" | "description"> & { githubPullRequests?: schema.githubPullRequestType[] },
->(release: T, orgSlug: string) {
+>(release: T, orgSlug: string, labels: schema.labelType[]) {
 	return {
 		...toPublicRelease(release),
+		labels: labels.filter((label) => label.visible === "public"),
 		descriptionHtml: release.description ? prosekitJSONToHTML(release.description) : "",
 		descriptionMarkdown: release.description ? prosekitJSONToMarkdown(release.description) : "",
 		url: publicReleaseUrl(orgSlug, release.slug),

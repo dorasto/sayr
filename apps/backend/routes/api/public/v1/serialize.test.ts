@@ -32,6 +32,7 @@ const task: PublicTaskSource = {
 	releaseId: "release-1",
 	voteCount: 3,
 	parentId: null,
+	parent: null,
 	createdBy: { id: "user-1", name: "Tom", displayName: null, image: null },
 	category: { id: "cat-1", organizationId: "org-1", name: "Feature", color: null, icon: "IconStar", createdAt },
 	labels: [label("bug", "public"), label("secret", "private")],
@@ -40,6 +41,12 @@ const task: PublicTaskSource = {
 describe("toPublicApiTask", () => {
 	it("only includes public labels", () => {
 		expect(toPublicApiTask(task, "doras").labels.map((l) => l.name)).toEqual(["bug"]);
+	});
+
+	it("hides a private parent's id", () => {
+		const child = { ...task, parentId: "parent-1" };
+		expect(toPublicApiTask({ ...child, parent: { visible: "private" } }, "doras").parentId).toBeNull();
+		expect(toPublicApiTask({ ...child, parent: { visible: "public" } }, "doras").parentId).toBe("parent-1");
 	});
 
 	it("links the task's portal page and keeps the category object", () => {
@@ -105,21 +112,26 @@ describe("toPublicApiRelease", () => {
 	};
 
 	it("blanks linked pull request bodies", () => {
-		expect(toPublicApiRelease(release, "doras").githubPullRequests[0]?.body).toBeNull();
+		expect(toPublicApiRelease(release, "doras", []).githubPullRequests[0]?.body).toBeNull();
+	});
+
+	it("only includes public labels", () => {
+		const labels = [label("backend", "public"), label("secret", "private")];
+		expect(toPublicApiRelease(release, "doras", labels).labels.map((l) => l.name)).toEqual(["backend"]);
 	});
 
 	it("links the release's portal page with an encoded slug", () => {
-		expect(toPublicApiRelease(release, "doras").url).toBe("https://doras.sayr.io/releases/v3%20beta");
+		expect(toPublicApiRelease(release, "doras", []).url).toBe("https://doras.sayr.io/releases/v3%20beta");
 	});
 
 	it("renders the description to HTML and Markdown", () => {
-		const out = toPublicApiRelease(release, "doras");
+		const out = toPublicApiRelease(release, "doras", []);
 		expect(out.descriptionHtml).toBe("<ul><li><p>Faster</p></li></ul>");
 		expect(out.descriptionMarkdown).toBe("- Faster");
 	});
 
 	it("renders an unset description as empty strings", () => {
-		const out = toPublicApiRelease({ ...release, description: null }, "doras");
+		const out = toPublicApiRelease({ ...release, description: null }, "doras", []);
 		expect(out.descriptionHtml).toBe("");
 		expect(out.descriptionMarkdown).toBe("");
 	});

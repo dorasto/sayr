@@ -94,7 +94,7 @@ sayr config set-base-url http://localhost:5468
 
 Every command accepts `--json` for scriptable output, and `sayr <command> --help` prints its full flag list.
 
-`<release>` is a release's slug or id — `sayr releases list` shows both. The same value works for `--release` on `task create`, `task update`, and `task list`; `task update --no-release` takes a task out of its release. Release descriptions, status updates, and release comments accept Markdown on both create and update.
+`<release>` is a release's slug or id — `sayr releases list` shows both. The same value works for `--release` on `task create`, `task update`, and `task list`; `task update --no-release` takes a task out of its release. New tasks are private unless you pass `--visible public` to `task create`; they stay private, with a warning, if the organization's public page is turned off. Release descriptions, status updates, and release comments accept Markdown on both create and update.
 
 `releases publish` and `releases delete` can't be undone, so they ask for confirmation first. With `--yes` they skip the prompt; without a terminal, or together with `--json`, they refuse to run unless you pass `--yes`. Note that `releases update --status released` only changes the status — `releases publish` is what also closes the release's open tasks. Publishing a release that's already released closes any tasks still open, and does nothing if there are none.
 
@@ -102,7 +102,7 @@ Every command accepts `--json` for scriptable output, and `sayr <command> --help
 
 At a terminal, a command that's missing something it needs asks for it, with pickers filled in from your organization, instead of failing — nothing to look up or paste:
 
-- `sayr task create` with no title asks for one, then offers to add a description, status, priority, category and release.
+- `sayr task create` with no title asks for one, then offers to add a description, status, priority, category, release and visibility.
 - `sayr task update <taskId>` with no field flags shows the task and asks what to change: title, status, priority, category, release or visibility.
 - `sayr task label <taskId>` with no `--set` lists the organization's labels with the task's current ones ticked.
 - `sayr releases create` with no name asks for the name, status and target date, then offers a slug, description and colour.

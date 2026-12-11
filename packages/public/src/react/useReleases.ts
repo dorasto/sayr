@@ -16,6 +16,8 @@ export function useReleases(slug?: string, params?: ReleaseListParams, eventsUrl
     const [error, setError] = useState<string | null>(null);
 
     const mountedRef = useRef(true);
+    // Only the latest request may update state: an older response can arrive after a newer one.
+    const latestRequestRef = useRef(0);
     // `params` is usually a fresh object each render; refetch only when its query string changes.
     const paramsRef = useRef(params);
     paramsRef.current = params;
@@ -33,9 +35,10 @@ export function useReleases(slug?: string, params?: ReleaseListParams, eventsUrl
         setLoading(true);
         setError(null);
 
+        const requestId = ++latestRequestRef.current;
         const res = await Sayr.org.release.list(slug, paramsRef.current);
 
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || requestId !== latestRequestRef.current) return;
 
         if (!res.success || !res.data) {
             setError(res.error);
@@ -55,6 +58,7 @@ export function useReleases(slug?: string, params?: ReleaseListParams, eventsUrl
 
     useSayrSSE(eventsUrl, {
         [Sayr.EVENTS.UPDATE_RELEASES]: fetchReleases,
+        [Sayr.EVENTS.UPDATE_LABELS]: fetchReleases,
         [Sayr.EVENTS.DELETE_RELEASE]: fetchReleases,
     });
 

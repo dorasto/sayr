@@ -947,6 +947,9 @@ importers:
 
   packages/database:
     dependencies:
+      '@repo/edition':
+        specifier: workspace:*
+        version: link:../edition
       '@repo/notification':
         specifier: workspace:*
         version: link:../notification

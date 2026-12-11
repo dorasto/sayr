@@ -421,7 +421,7 @@ export function registerReleaseActivityTools(server: McpServer, claims: McpUserC
 			if (!label) return toolError(`No label found for "${labelId}" in this organization.`);
 
 			await addReleaseLabel(release.id, g.orgId, label.id);
-			broadcastReleaseLabelsChanged(g.orgId, release.id);
+			broadcastReleaseLabelsChanged(g.orgId, release.id, label.visible);
 
 			return toolJson(await loadReleaseLabels(release));
 		}
@@ -447,7 +447,7 @@ export function registerReleaseActivityTools(server: McpServer, claims: McpUserC
 			if (!label) return toolError(`No label found for "${labelId}" in this organization.`);
 
 			await removeReleaseLabel(release.id, label.id);
-			broadcastReleaseLabelsChanged(g.orgId, release.id);
+			broadcastReleaseLabelsChanged(g.orgId, release.id, label.visible);
 
 			return toolJson(await loadReleaseLabels(release));
 		}

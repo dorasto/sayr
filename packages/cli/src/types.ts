@@ -247,6 +247,8 @@ export interface TaskCreated {
 	shortId: string;
 	title: string;
 	orgSlug: string;
+	/** What the task was stored as. Absent from servers that predate choosing a visibility on create. */
+	visible?: TaskVisibility;
 	publicPortalUrl: string;
 }
 
@@ -259,6 +261,8 @@ export interface CreateTaskInput {
 	category?: string;
 	/** Release slug or id. */
 	releaseId?: string;
+	/** Defaults to private on the server. */
+	visible?: TaskVisibility;
 }
 
 /** A Prosekit/ProseMirror document — see `lib/prosekit.ts`. */

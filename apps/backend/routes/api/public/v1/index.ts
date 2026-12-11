@@ -1,6 +1,7 @@
 import {
 	db,
 	getBlockedUserIds,
+	getLabelsForReleases,
 	getOrganizationPublic,
 	getReleaseBySlug,
 	getReleaseCommentReplies,
@@ -23,7 +24,8 @@ import { prosekitJSONToMarkdown } from "@/prosekit/markdown";
 import { describeOkNotFound, describePaginatedRoute } from "../../../../openapi/helpers";
 import { errorResponse, paginatedSuccessResponse, successResponse } from "../../../../responses";
 import { Route as apiPublicMeV1 } from "./me/index";
-import { type PublicTaskSource, publicTaskUrl, toPublicApiRelease, toPublicApiTask } from "./serialize";
+import { invalidRequestResponse } from "./me/release-schemas";
+import { type PublicTaskSource, publicParentId, publicTaskUrl, toPublicApiRelease, toPublicApiTask } from "./serialize";
 
 const API_LIMITS = {
 	comments: 30,
@@ -165,7 +167,7 @@ const LabelAPISchema = z.object({
 	id: z.string().describe("Label UUID"),
 	organizationId: z.string().describe("ID of the organization this label belongs to"),
 	name: z.string().describe("Label name"),
-	color: z.string().describe("Label color in hsla code"),
+	color: z.string().nullable().describe("Label color (hex or hsla), null if not set"),
 	visible: z.enum(["public", "private"]).describe("Label visibility"),
 	createdAt: z.string().describe("Label creation timestamp in ISO format"),
 });
@@ -477,11 +479,13 @@ apiPublicRouteV1.get(
 							createdBy: { columns: userSummaryColumns },
 							category: true,
 							labels: { with: { label: true } },
+							parent: { columns: { visible: true } },
 						},
 					});
 
-					return rows.map((t) => ({
+					return rows.map(({ parent, ...t }) => ({
 						...t,
+						parentId: publicParentId({ parentId: t.parentId, parent }),
 						aiSummaryGeneratedAt: null,
 						aiSummaryHash: null,
 						// Private labels are internal: only public ones go out.
@@ -618,7 +622,12 @@ apiPublicRouteV1.get(
 			: null;
 
 		return c.json(
-			successResponse(toPublicApiTask({ ...task, createdBy: task.createdBy ?? null, category }, organization.slug))
+			successResponse(
+				toPublicApiTask(
+					{ ...task, createdBy: task.createdBy ?? null, category, parent: task.parent ?? null },
+					organization.slug
+				)
+			)
 		);
 	}
 );
@@ -902,6 +911,7 @@ const ReleaseAPISchema = z.object({
 	releasedAt: z.string().nullable().describe("Release date in ISO format, null if not released yet"),
 	color: z.string().nullable().describe("Release color in hsla code"),
 	icon: z.string().nullable().describe("Release icon identifier"),
+	labels: LabelAPISchema.array().describe("Public labels on the release, by name"),
 	leadId: z.string().nullable().describe("User ID of the release lead, null if not set"),
 	createdBy: z.string().nullable().describe("User ID of the release's creator, null if the user was deleted"),
 	createdAt: z.string().describe("Release creation timestamp in ISO format"),
@@ -969,6 +979,7 @@ apiPublicRouteV1.get(
 			},
 		],
 		tags: ["Organization"],
+		extraResponses: invalidRequestResponse,
 	}),
 	async (c) => {
 		const { org_slug } = c.req.param();
@@ -1016,9 +1027,16 @@ apiPublicRouteV1.get(
 			order: orderQuery,
 		});
 
+		const labels = await getLabelsForReleases(
+			org.id,
+			result.releases.map((release) => release.id)
+		);
+
 		return c.json(
 			successResponse({
-				releases: result.releases.map((release) => toPublicApiRelease(release, org.slug)),
+				releases: result.releases.map((release) =>
+					toPublicApiRelease(release, org.slug, labels.get(release.id) ?? [])
+				),
 				pagination: result.pagination,
 			})
 		);
@@ -1098,14 +1116,17 @@ apiPublicRouteV1.get(
 				createdBy: { columns: userSummaryColumns },
 				category: true,
 				labels: { with: { label: true } },
+				parent: { columns: { visible: true } },
 				assignees: { with: { user: { columns: userSummaryColumns } } },
 			},
 		});
 
+		const labels = await getLabelsForReleases(org.id, [release.id]);
+
 		return c.json(
 			successResponse({
 				// Linked PR bodies can carry private-repo detail — toPublicApiRelease blanks them.
-				...toPublicApiRelease(release, org.slug),
+				...toPublicApiRelease(release, org.slug, labels.get(release.id) ?? []),
 				tasks: tasks.map((task) => ({
 					...toPublicApiTask(
 						{ ...task, labels: task.labels.map((l) => l.label) } satisfies PublicTaskSource,

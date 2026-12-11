@@ -1,9 +1,10 @@
 import type { McpServer } from "@modelcontextprotocol/server";
-import { addLogEventTask, createTask, db, getOrganizationMembers, getTaskById, toPublicTask } from "@repo/database";
-import { and, eq } from "drizzle-orm";
+import { db, getTaskById, schema } from "@repo/database";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { resolveReleaseId, resolveTaskId } from "../../../lib/apiRefs";
 import { assertMcpAccess } from "../../../lib/mcp/auth";
+import { createTaskService, InvalidTaskReferenceError } from "../../../lib/tasks/createTask";
 import { updateTaskService } from "../../../lib/tasks/updateTask";
 import {
 	TaskNotFoundError as AssigneesTaskNotFoundError,
@@ -14,28 +15,12 @@ import {
 	TaskNotFoundError as LabelsTaskNotFoundError,
 	updateTaskLabelsService,
 } from "../../../lib/tasks/updateTaskLabels";
+import { TASK_PRIORITIES, TASK_STATUSES, TASK_VISIBILITIES } from "../../../lib/tasks/visibility";
 import { prosekitJSONToMarkdown } from "../../../prosekit/markdown";
 import { markdownToProsekitJSON } from "../../../prosekit/parser";
 import { resolveMarkdownMentions } from "../../../prosekit/resolveMarkdownMentions";
 import { baseTaskWhere } from "../../api/internal/v1/task";
-import { findSSEClientsByUserId, sseBroadcastIndividual, sseBroadcastPublic, sseBroadcastToRoom } from "../../events";
-import type { ServerEventBaseMessage } from "../../events/types";
 import { MARKDOWN_MENTIONS_HINT, type McpUserClaims, resolveAndRateLimitOrg, toolError, toolJson } from "../context";
-
-/** Mirrors tasks.ts's own create-broadcast block — keeps browsers in sync regardless of which surface created the task. */
-async function broadcastTaskCreated(orgId: string, taskWithData: Awaited<ReturnType<typeof getTaskById>>) {
-	const data = { type: "CREATE_TASK" as ServerEventBaseMessage["type"], data: taskWithData };
-	sseBroadcastToRoom(orgId, "tasks", data);
-	if (taskWithData?.visible === "public") {
-		const publicData = { ...data, data: toPublicTask(taskWithData) };
-		sseBroadcastPublic(orgId, publicData);
-	}
-	const members = await getOrganizationMembers(orgId);
-	members.forEach((member) => {
-		const clients = findSSEClientsByUserId(member.userId);
-		clients.forEach((client) => client.channel !== "tasks" && sseBroadcastIndividual(client, data, orgId));
-	});
-}
 
 const taskSummary = (task: NonNullable<Awaited<ReturnType<typeof getTaskById>>>) => ({
 	id: task.id,
@@ -58,15 +43,32 @@ export function registerTaskTools(server: McpServer, claims: McpUserClaims | nul
 		{
 			title: "List tasks",
 			description:
-				"List tasks in an organization the user is a member of. Always includes public and private tasks, never degrades to a public-only view.",
+				"List tasks in an organization the user is a member of, one page at a time. Always includes public and private tasks, never degrades to a public-only view. pagination.hasMore says whether there is another page.",
 			inputSchema: z.object({
 				org: z.string().describe('Organization slug (e.g. "platform") or id.'),
 				query: z.string().optional().describe("Search query."),
 				includeClosed: z.boolean().optional().describe("Include done/canceled tasks. Default false."),
-				limit: z.number().int().min(1).max(30).optional().describe("Max results, up to 30. Default 30."),
+				category: z
+					.string()
+					.trim()
+					.min(1)
+					.optional()
+					.describe("Only tasks in this category (id from list_categories)."),
+				releaseId: z
+					.string()
+					.trim()
+					.min(1)
+					.optional()
+					.describe('Only tasks in this release: its slug (e.g. "v1.2.0") or id.'),
+				sort: z
+					.enum(["newest", "mostPopular"])
+					.optional()
+					.describe("newest (default), or mostPopular: most votes first."),
+				page: z.number().int().min(1).max(1_000_000).optional().describe("Default 1."),
+				limit: z.number().int().min(1).max(30).optional().describe("Tasks per page, up to 30. Default 30."),
 			}),
 		},
-		async ({ org, query, includeClosed, limit }) => {
+		async ({ org, query, includeClosed, category, releaseId: releaseRef, sort, page = 1, limit = 30 }) => {
 			if (!claims) return toolError("Unauthorized.");
 
 			const resolved = await resolveAndRateLimitOrg(claims.userId, org);
@@ -80,31 +82,51 @@ export function registerTaskTools(server: McpServer, claims: McpUserClaims | nul
 				);
 			}
 
-			const where = baseTaskWhere(orgId, undefined, query, includeClosed ?? false, false);
+			let releaseId: string | null = null;
+			if (releaseRef) {
+				releaseId = await resolveReleaseId(orgId, releaseRef);
+				if (!releaseId) return toolError(`No release found for "${releaseRef}" in this organization.`);
+			}
+
+			const where = and(
+				baseTaskWhere(orgId, category, query, includeClosed ?? false, false),
+				releaseId ? eq(schema.task.releaseId, releaseId) : undefined
+			);
+			const [counted] = await db.select({ count: sql<number>`count(*)` }).from(schema.task).where(where);
+			const totalItems = Number(counted?.count ?? 0);
+			const totalPages = Math.max(Math.ceil(totalItems / limit), 1);
+
 			const rows = await db.query.task.findMany({
 				where,
 				columns: { embedding: false },
-				orderBy: (t, { desc }) => [desc(t.createdAt)],
-				limit: limit ?? 30,
+				orderBy: (t, { desc }) =>
+					sort === "mostPopular"
+						? [desc(t.voteCount), desc(t.createdAt), desc(t.id)]
+						: [desc(t.createdAt), desc(t.id)],
+				limit,
+				offset: (page - 1) * limit,
 				with: {
 					labels: { with: { label: true } },
 					assignees: { with: { user: { columns: { id: true, name: true, image: true } } } },
 				},
 			});
 
-			return toolJson(
-				rows.map((task) => ({
+			return toolJson({
+				tasks: rows.map((task) => ({
 					id: task.id,
 					shortId: task.shortId,
 					title: task.title,
 					status: task.status,
 					priority: task.priority,
 					visible: task.visible,
+					category: task.category,
+					releaseId: task.releaseId,
 					labels: task.labels.map((l) => l.label.name),
 					assignees: task.assignees.map((a) => a.user.name),
 					createdAt: task.createdAt,
-				}))
-			);
+				})),
+				pagination: { page, limit, totalPages, totalItems, hasMore: page < totalPages },
+			});
 		}
 	);
 
@@ -152,16 +174,50 @@ export function registerTaskTools(server: McpServer, claims: McpUserClaims | nul
 		"create_task",
 		{
 			title: "Create task",
-			description: "Create a new task in an organization the user is a member of.",
+			description:
+				'Create a new task in an organization the user is a member of. Tasks are private unless visible is "public": only make one public when the user asks for that. labelIds also needs the content.manageLabels scope, and assigneeIds needs tasks.assign.',
 			inputSchema: z.object({
 				org: z.string().describe('Organization slug (e.g. "platform") or id.'),
 				title: z.string().min(1),
 				description: z.string().optional().describe(`Markdown description. ${MARKDOWN_MENTIONS_HINT}`),
-				status: z.enum(["backlog", "todo", "in-progress", "done", "canceled"]).optional(),
-				priority: z.enum(["none", "low", "medium", "high", "urgent"]).optional(),
+				status: z.enum(TASK_STATUSES).optional(),
+				priority: z.enum(TASK_PRIORITIES).optional(),
+				visible: z
+					.enum(TASK_VISIBILITIES)
+					.optional()
+					.describe(
+						"private (default): organization members only. public: anyone can see it on the organization's public page, and it opens a GitHub issue if a repository is linked. Always private while the public page is turned off."
+					),
+				category: z.string().trim().min(1).optional().describe("A category id (see list_categories)."),
+				releaseId: z
+					.string()
+					.trim()
+					.min(1)
+					.optional()
+					.describe('A release slug (e.g. "v1.2.0") or id to create the task in.'),
+				parent: z
+					.string()
+					.trim()
+					.min(1)
+					.optional()
+					.describe('Creates a subtask of this task: its short id (the number in SAY-123, e.g. "123") or id.'),
+				labelIds: z.array(z.string()).optional().describe("Label ids (see list_labels)."),
+				assigneeIds: z.array(z.string()).optional().describe("User ids of members to assign (see list_members)."),
 			}),
 		},
-		async ({ org, title, description, status, priority }) => {
+		async ({
+			org,
+			title,
+			description,
+			status,
+			priority,
+			visible,
+			category,
+			releaseId: releaseRef,
+			parent,
+			labelIds = [],
+			assigneeIds = [],
+		}) => {
 			if (!claims) return toolError("Unauthorized.");
 
 			const resolved = await resolveAndRateLimitOrg(claims.userId, org);
@@ -174,31 +230,60 @@ export function registerTaskTools(server: McpServer, claims: McpUserClaims | nul
 					"You don't have permission to create tasks here — the token is missing the tasks.create scope, or your role in this organization doesn't allow it."
 				);
 			}
+			if (
+				labelIds.length > 0 &&
+				!(await assertMcpAccess(claims.userId, orgId, claims.scopes, "content.manageLabels"))
+			) {
+				return toolError(
+					"You don't have permission to set labels here — the token is missing the content.manageLabels scope, or your role in this organization doesn't allow it. Leave out labelIds to create the task without labels."
+				);
+			}
+			if (assigneeIds.length > 0 && !(await assertMcpAccess(claims.userId, orgId, claims.scopes, "tasks.assign"))) {
+				return toolError(
+					"You don't have permission to assign tasks here — the token is missing the tasks.assign scope, or your role in this organization doesn't allow it. Leave out assigneeIds to create the task unassigned."
+				);
+			}
+
+			let releaseId: string | null = null;
+			if (releaseRef) {
+				releaseId = await resolveReleaseId(orgId, releaseRef);
+				if (!releaseId) return toolError(`No release found for "${releaseRef}" in this organization.`);
+			}
+			let parentId: string | null = null;
+			if (parent) {
+				parentId = await resolveTaskId(orgId, parent);
+				if (!parentId) return toolError(`No task found for "${parent}" in this organization.`);
+			}
 
 			const descriptionProsekit = description
 				? await resolveMarkdownMentions(markdownToProsekitJSON(description), orgId)
 				: undefined;
-			const task = await createTask(
-				orgId,
-				{ title, description: descriptionProsekit, status, priority, visible: "public", parentId: null },
-				claims.userId
-			);
-			if (!task) return toolError("Failed to create task.");
 
-			await addLogEventTask(
-				task.id,
-				orgId,
-				"created",
-				null,
-				{ status, priority, title, labels: [], assignees: [] },
-				claims.userId,
-				descriptionProsekit
-			);
+			try {
+				const created = await createTaskService({
+					orgId,
+					actorUserId: claims.userId,
+					input: {
+						title,
+						description: descriptionProsekit,
+						status,
+						priority,
+						category,
+						releaseId,
+						parentId,
+						visible,
+						labelIds,
+						assigneeIds,
+					},
+				});
+				if (!created) return toolError("Failed to create task.");
 
-			const taskWithData = await getTaskById(orgId, task.id);
-			await broadcastTaskCreated(orgId, taskWithData);
-
-			return toolJson({ id: task.id, shortId: task.shortId, title: task.title });
+				const { task } = created;
+				return toolJson({ id: task.id, shortId: task.shortId, title: task.title, visible: task.visible });
+			} catch (err) {
+				if (err instanceof InvalidTaskReferenceError) return toolError(err.message);
+				throw err;
+			}
 		}
 	);
 

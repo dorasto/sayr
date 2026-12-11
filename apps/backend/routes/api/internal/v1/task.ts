@@ -52,11 +52,12 @@ import {
 	getClientIP,
 	refreshGitHubTokenIfNeeded,
 	SAYR_COMMENT_SYNC_MARKER,
-	SAYR_TASK_LINK_MARKER_PREFIX,
 	traceOrgPermissionCheck,
 	tracePublicOrgAccessCheck,
 } from "@/util";
+import { createTaskService, InvalidTaskReferenceError } from "../../../../lib/tasks/createTask";
 import { notifyCommentCreated } from "../../../../lib/tasks/notify";
+import { toPublicTimeline } from "../../../../lib/tasks/publicTimeline";
 import { updateTaskService } from "../../../../lib/tasks/updateTask";
 import {
 	TaskNotFoundError as AssigneesTaskNotFoundError,
@@ -88,7 +89,6 @@ async function isTaskPubliclyViewable(orgId: string, taskId: string): Promise<bo
 
 // Create a new task
 apiRouteAdminProjectTask.post("/create", async (c) => {
-	const traceAsync = createTraceAsync();
 	const recordWideError = c.get("recordWideError");
 	const body = await c.req.json();
 
@@ -104,12 +104,10 @@ apiRouteAdminProjectTask.post("/create", async (c) => {
 		category,
 		releaseId,
 		parentId,
+		visible,
 		skipGithubSync,
 		createdBy: bodyCreatedBy,
 	} = body;
-	let { visible } = body as {
-		visible?: "public" | "private";
-	};
 	const session = c.get("session");
 	const user = c.get("user");
 	const isSystemAccount = user?.role === "system";
@@ -119,275 +117,51 @@ apiRouteAdminProjectTask.post("/create", async (c) => {
 	if (!isAuthorized) {
 		return c.json({ success: false, error: "You don't have permission to create tasks." }, 401);
 	}
-	const isPublicAccess = await tracePublicOrgAccessCheck(orgId, "enablePublicPage");
-
-	// If public page is OFF → force private
-	if (!isPublicAccess) {
-		visible = "private";
-	} else {
-		// If public is allowed, respect request (default to private if undefined)
-		visible = visible === "public" ? "public" : "private";
-	}
 	// Only the internal system account may attribute a task to someone other
 	// than the requesting session — used when the GitHub sync worker creates a
 	// task for an issue opened by a Sayr-linked GitHub user, so the task shows
 	// them as the creator instead of the system account.
 	const effectiveCreatedBy = isSystemAccount && bodyCreatedBy ? bodyCreatedBy : session?.userId;
 
-	// parentId / releaseId are caller-supplied IDs — they must reference rows in
-	// this same organization, never another tenant's task or release.
-	if (parentId) {
-		const parentTask = await db.query.task.findFirst({
-			where: (t) => and(eq(t.id, parentId), eq(t.organizationId, orgId)),
-			columns: { id: true },
-		});
-		if (!parentTask) {
-			return c.json({ success: false, error: "Parent task not found." }, 404);
-		}
-	}
-	if (releaseId) {
-		const release = await db.query.release.findFirst({
-			where: (r) => and(eq(r.id, releaseId), eq(r.organizationId, orgId)),
-			columns: { id: true },
-		});
-		if (!release) {
-			return c.json({ success: false, error: "Release not found." }, 404);
-		}
-	}
-
-	const task = await traceAsync(
-		"task.create.insert",
-		() =>
-			createTask(
-				orgId,
-				{ title, description, status, priority, category, releaseId, visible, parentId },
-				effectiveCreatedBy
-			),
-		{
-			description: "Creating task record",
-			data: { orgId, title, status, priority, category, releaseId, visible, parentId },
-		}
-	);
-
-	if (!task) {
-		await recordWideError({
-			name: "task.create.failed",
-			error: new Error("Task creation failed"),
-			code: "TASK_CREATION_FAILED",
-			message: "Failed to create task in database",
-			contextData: { orgId, title },
-		});
-		return c.json({ success: false, path: c.req.path, error: "Failed to create task" }, 500);
-	}
-
-	await traceAsync(
-		"task.create.relations",
-		async () => {
-			if (labels?.length > 0) {
-				for (const labelId of labels) {
-					await addLabelToTask(orgId, task.id, labelId);
-				}
-			}
-
-			if (assignees?.length > 0) {
-				for (const userId of assignees) {
-					await db
-						.insert(schema.taskAssignee)
-						.values({ taskId: task.id, organizationId: orgId, userId })
-						.onConflictDoNothing();
-				}
-			}
-
-			await addLogEventTask(
-				task.id,
-				orgId,
-				"created",
-				null,
-				{ status, priority, title, labels, assignees },
-				effectiveCreatedBy,
-				description
-			);
-		},
-		{
-			description: "Adding labels, assignees, and log event",
-			data: {
-				taskId: task.id,
-				labelCount: labels?.length ?? 0,
-				assigneeCount: assignees?.length ?? 0,
-			},
-		}
-	);
-
-	// If created as a subtask, log timeline events on both child and parent
-	if (parentId) {
-		await traceAsync(
-			"task.create.parent_link",
-			async () => {
-				await Promise.all([
-					addLogEventTask(task.id, orgId, "parent_added", null, parentId, session?.userId),
-					addLogEventTask(parentId, orgId, "subtask_added", null, task.id, session?.userId),
-				]);
-			},
-			{ description: "Logging parent/subtask timeline events", data: { taskId: task.id, parentId } }
-		);
-	}
-
-	const taskWithData = await traceAsync("task.create.refetch", () => getTaskById(orgId, task.id), {
-		description: "Fetching created task with relations",
-	});
-
-	await traceAsync(
-		"task.create.broadcast",
-		async () => {
-			const found = findClientBysseId(sseClientId);
-			const data = {
-				type: "CREATE_TASK" as ServerEventBaseMessage["type"],
-				data: taskWithData,
-			};
-
-			sseBroadcastToRoom(orgId, `tasks`, data, found?.id);
-			if (taskWithData?.visible === "public") {
-				const publicData = { ...data, data: toPublicTask(taskWithData) };
-				sseBroadcastPublic(orgId, { ...publicData, data: publicData }, found?.id);
-			}
-
-			const members = await getOrganizationMembers(orgId);
-			members.forEach((member) => {
-				const clients = findSSEClientsByUserId(member.userId);
-				clients.forEach(
-					(client) =>
-						client.id !== sseClientId && client.channel !== "tasks" && sseBroadcastIndividual(client, data, orgId)
-				);
-			});
-		},
-		{ description: "Broadcasting new task to clients" }
-	);
-
-	// If created as a subtask, broadcast an update to the parent so other clients see the new subtask count
-	if (parentId) {
-		await traceAsync(
-			"task.create.broadcast_parent",
-			async () => {
-				const parentWithData = await getTaskById(orgId, parentId);
-				if (parentWithData) {
-					const found = findClientBysseId(sseClientId);
-					const parentUpdate = { type: "UPDATE_TASK" as ServerEventBaseMessage["type"], data: parentWithData };
-					sseBroadcastToRoom(orgId, `tasks;task:${parentId}`, parentUpdate, found?.id, true);
-				}
-			},
-			{ description: "Broadcasting parent task update for new subtask", data: { parentId } }
-		);
-	}
-
-	await traceAsync(
-		"task.create.github_sync",
-		async () => {
-			// Set when this task was itself created FROM a GitHub issue (see the
-			// worker's `issue_opened` handler) — without this, creating the task
-			// would immediately try to create a second, duplicate GitHub issue
-			// for it.
-			if (skipGithubSync) return;
-
-			let foundLink = null;
-
-			// 1️⃣ Try exact category match (if category provided)
-			if (category) {
-				foundLink = await db.query.githubRepository.findFirst({
-					where: and(
-						eq(schema.githubRepository.organizationId, orgId),
-						eq(schema.githubRepository.categoryId, category),
-						eq(schema.githubRepository.enabled, true)
-					),
-				});
-			}
-
-			// 2️⃣ Fallback to catch-all (categoryId IS NULL)
-			if (!foundLink) {
-				foundLink = await db.query.githubRepository.findFirst({
-					where: and(
-						eq(schema.githubRepository.organizationId, orgId),
-						isNull(schema.githubRepository.categoryId),
-						eq(schema.githubRepository.enabled, true)
-					),
-				});
-			}
-
-			if (!foundLink || !taskWithData) return;
-			const org = await db.query.organization.findFirst({
-				where: eq(schema.organization.id, orgId),
-			});
-			if (!org || !taskWithData) return;
-			if (visible === "private") return;
-			const sayrTaskUrl = `https://${org.slug}.${process.env.VITE_ROOT_DOMAIN}/${taskWithData.shortId}`;
-			const token = await getInstallationToken(foundLink.installationId);
-			const octokit = new Octokit({ auth: token });
-
-			const { data: repoInfo } = await octokit.request("GET /repositories/{repository_id}", {
-				repository_id: foundLink.repoId,
-			});
-
-			const owner = repoInfo.owner.login;
-			const repo = repoInfo.name;
-
-			const resolvedDescription = taskWithData.description
-				? await resolveMentionLinksForGithub(taskWithData.description, orgId)
-				: null;
-			const description = resolvedDescription ? prosekitJSONToMarkdown(resolvedDescription) : "";
-			const body =
-				`↪ From Sayr task ${sayrTaskUrl}\n\n` +
-				`${SAYR_TASK_LINK_MARKER_PREFIX}${taskWithData.id} -->\n\n` +
-				`---\n\n` +
-				description;
-			const { data: issue } = await octokit.request("POST /repos/{owner}/{repo}/issues", {
-				owner,
-				repo,
+	try {
+		const created = await createTaskService({
+			orgId,
+			actorUserId: session?.userId,
+			createdByUserId: effectiveCreatedBy,
+			input: {
 				title,
-				body,
-			});
+				description,
+				status,
+				priority,
+				category,
+				releaseId,
+				parentId,
+				visible,
+				labelIds: labels,
+				assigneeIds: assignees,
+			},
+			sseClientId,
+			skipGithubSync,
+		});
 
-			await db.insert(schema.githubIssue).values({
-				repositoryId: foundLink.id,
-				issueNumber: issue.number,
-				issueUrl: issue.html_url,
-				taskId: taskWithData.id,
-				organizationId: orgId,
+		if (!created) {
+			await recordWideError({
+				name: "task.create.failed",
+				error: new Error("Task creation failed"),
+				code: "TASK_CREATION_FAILED",
+				message: "Failed to create task in database",
+				contextData: { orgId, title },
 			});
-		},
-		{
-			description: "Syncing task to GitHub (if linked)",
-			data: { orgId, category, taskId: task.id },
-			onSuccess: () => ({
-				description: "GitHub sync completed",
-				data: {},
-			}),
+			return c.json({ success: false, path: c.req.path, error: "Failed to create task" }, 500);
 		}
-	);
 
-	emitEvent({
-		event_type: "task.created",
-		actor_id: session?.userId ?? "",
-		target_id: task.id,
-		org_id: orgId,
-		metadata: { status, priority, source: "member" },
-	});
-
-	// Fire-and-forget: generates the task's semantic-search embedding in the
-	// background (apps/worker/main/embed-task.ts). A brand-new task always
-	// needs one — no diffing needed here, unlike /update below. Cloud-only —
-	// self-hosted editions never populate task.embedding, so recommendations
-	// fall back to the local word-overlap heuristic there instead.
-	// Skipped when the org has AI turned off — the embedding sends task text to the AI provider.
-	if (getEditionCapabilities().semanticSearchEnabled) {
-		isTaskEmbeddingAllowedForOrg(orgId)
-			.then((allowed) =>
-				allowed ? enqueue("main", { type: "embed_task", payload: { orgId, taskId: task.id } }) : undefined
-			)
-			.catch((err) => {
-				console.error("[task.create] Failed to enqueue embed_task job:", err);
-			});
+		return c.json({ success: true, data: created.taskWithData });
+	} catch (err) {
+		if (err instanceof InvalidTaskReferenceError) {
+			return c.json({ success: false, error: err.message }, err.status);
+		}
+		throw err;
 	}
-
-	return c.json({ success: true, data: taskWithData });
 });
 
 // Create a task as a public (non-member) user
@@ -584,7 +358,7 @@ apiRouteAdminProjectTask.post("/public-create", async (c) => {
 	// task always needs its semantic-search embedding generated. Public tasks
 	// were previously missing this entirely, leaving `task.embedding` NULL
 	// until a later edit or manual backfill.
-	// Skipped when the org has AI turned off — the embedding sends task text to the AI provider.
+	// Skipped unless the org's plan and AI settings allow it — the embedding sends task text to the AI provider.
 	if (getEditionCapabilities().semanticSearchEnabled) {
 		isTaskEmbeddingAllowedForOrg(orgId)
 			.then((allowed) =>
@@ -2555,7 +2329,7 @@ apiRouteAdminProjectTask.get("/timeline/activity", async (c) => {
 	}
 
 	// Members see the full timeline; everyone else only for a public task in an
-	// org whose public page is enabled (what the public task page renders).
+	// org whose public page is enabled, without private tasks' or labels' ids.
 	const session = c.get("session");
 	const isOrgMember = await traceOrgPermissionCheck(session?.userId || "", orgId || "", "members");
 	if (!isOrgMember && !(await isTaskPubliclyViewable(orgId || "", taskId || ""))) {
@@ -2573,7 +2347,7 @@ apiRouteAdminProjectTask.get("/timeline/activity", async (c) => {
 
 	return c.json({
 		success: true,
-		data: timeline,
+		data: isOrgMember ? timeline : await toPublicTimeline(orgId || "", timeline),
 	});
 });
 
