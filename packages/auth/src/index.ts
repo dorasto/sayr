@@ -74,8 +74,8 @@ function isFilesHostOrigin(value: string | null | undefined): boolean {
 
 const polarClient = polarBillingEnabled
 	? createPolar({
-			accessToken: process.env.POLAR_ACCESS_TOKEN!,
-		})
+		accessToken: process.env.POLAR_ACCESS_TOKEN!,
+	})
 	: null;
 const plugins = [
 	lastLoginMethod({
@@ -101,12 +101,10 @@ const plugins = [
 				providerId: "doras",
 				clientId: process.env.DORAS_CLIENT_ID as string,
 				clientSecret: process.env.DORAS_CLIENT_SECRET as string,
-				authorizationUrl: "https://doras.to/oauth2/authorize",
-				tokenUrl: "https://doras.to/oauth2/token",
-				userInfoUrl: "https://doras.to/api/v1/account/me",
-				scopes: ["identity"],
+				discoveryUrl: "https://api.doras.to/.well-known/openid-configuration",
+				scopes: ["openid", "read:email", "read:profile", "offline_access"],
 				responseType: "code",
-				authentication: "post",
+				authentication: "basic",
 				authorizationUrlParams: {
 					redirect_to: "/",
 				},
@@ -114,14 +112,14 @@ const plugins = [
 				//@ts-ignore
 				mapProfileToUser: async (profile) => {
 					return {
-						id: profile.id,
-						email: profile.email ?? `${profile.id}@doras.local`, // fallback
-						name: profile.username,
+						id: profile.profileId,
+						email: profile.email ?? `${profile.profileId}@doras.local`, // fallback
+						name: profile.name ?? profile.username,
 						displayName: profile.displayName ?? profile.username,
 						emailVerified: true,
 						createdAt: new Date(),
 						updatedAt: new Date(),
-						image: profile.pic,
+						image: profile.image,
 					};
 				},
 			},
@@ -141,25 +139,25 @@ const plugins = [
 	// OAuth authorization-server endpoints at all, not just a feature gate on top.
 	...(isCloud()
 		? [
-				// Only the MCP access tokens need signing. Without this, every getSession — including
-				// apps/backend's, on every API request — signs a throwaway `set-auth-jwt` header.
-				jwt({ disableSettingJwtHeader: true }),
-				mcp({
-					loginPage: `${mcpPagesOrigin}/auth/login`,
-					consentPage: `${mcpPagesOrigin}/auth/consent`,
-					resource: mcpResource,
-					// Reuse the personal-API-key scope vocabulary (tasks.read, tasks.create, ...)
-					// rather than inventing a parallel one for MCP tokens.
-					scopes: [...DEFAULT_OAUTH_SCOPES, ...ALL_API_KEY_SCOPES],
-					// No client_credentials: every MCP token must belong to a signed-in user, so
-					// it can be held to that user's own team permissions in each org.
-					grantTypes: ["authorization_code", "refresh_token"],
-				}),
-				cimd({
-					fetchClientMetadataResource,
-					metadataProfile: "mcp-2026-07-28",
-				}),
-			]
+			// Only the MCP access tokens need signing. Without this, every getSession — including
+			// apps/backend's, on every API request — signs a throwaway `set-auth-jwt` header.
+			jwt({ disableSettingJwtHeader: true }),
+			mcp({
+				loginPage: `${mcpPagesOrigin}/auth/login`,
+				consentPage: `${mcpPagesOrigin}/auth/consent`,
+				resource: mcpResource,
+				// Reuse the personal-API-key scope vocabulary (tasks.read, tasks.create, ...)
+				// rather than inventing a parallel one for MCP tokens.
+				scopes: [...DEFAULT_OAUTH_SCOPES, ...ALL_API_KEY_SCOPES],
+				// No client_credentials: every MCP token must belong to a signed-in user, so
+				// it can be held to that user's own team permissions in each org.
+				grantTypes: ["authorization_code", "refresh_token"],
+			}),
+			cimd({
+				fetchClientMetadataResource,
+				metadataProfile: "mcp-2026-07-28",
+			}),
+		]
 		: []),
 ];
 

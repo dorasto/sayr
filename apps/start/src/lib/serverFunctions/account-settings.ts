@@ -67,14 +67,15 @@ export const getConnectionSettings = createServerFn({ method: "GET" }).handler(a
 		findAccount(user.id, "discord"),
 		findAccount(user.id, "slack"),
 	]);
-	const [githubToken, discordToken, slackToken] = await Promise.all([
+	const [githubToken, discordToken, slackToken, dorasToken] = await Promise.all([
 		resolveAccessToken(github, headers),
 		resolveAccessToken(discord, headers),
 		resolveAccessToken(slack, headers),
+		resolveAccessToken(doras, headers)
 	]);
 	const [githubUser, dorasUser, discordUser, slackUser] = await Promise.all([
 		githubToken ? getUserInfoGithub(githubToken).catch(() => null) : null,
-		doras?.accessToken ? getUserInfoDoras(doras.accessToken).catch(() => null) : null,
+		dorasToken ? getUserInfoDoras(dorasToken).catch(() => null) : null,
 		discordToken ? getUserInfoDiscord(discordToken).catch(() => null) : null,
 		slackToken ? getUserInfoSlack(slackToken).catch(() => null) : null,
 	]);
@@ -83,7 +84,7 @@ export const getConnectionSettings = createServerFn({ method: "GET" }).handler(a
 		// Only the row id goes to the client — the full credential account row carries the password hash and tokens.
 		email: email ? { id: email.id } : null,
 		githubUser: githubUser && github ? { ...githubUser, account_id: github.id } : null,
-		dorasUser,
+		dorasUser: dorasUser && doras ? { ...dorasUser, account_id: doras.id } : null,
 		discordUser: discordUser && discord ? { ...discordUser, account_id: discord.id } : null,
 		slackUser: slackUser && slack ? { ...slackUser, account_id: slack.id } : null,
 		providers: {
