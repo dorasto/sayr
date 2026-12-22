@@ -11,11 +11,9 @@ vocabulary used in this repo's issue tracker.
 | `ready-for-human`          | `ready-for-human`    | Requires human implementation            |
 | `wontfix`                  | `wontfix`            | Will not be actioned                     |
 
-## Agents recommend a label; they never apply one
+## Agents recommend a label; they don't apply one
 
-Our tracker is **read-only for agents** — see `docs/agents/issue-tracker.md`. There is no write
-API, so `/triage` and friends cannot label anything.
-
+These triage labels don't exist on the `platform` org (see below), so there is nothing to apply.
 When a skill would apply a triage label, **state the recommended role in your output** and let a
 human apply it in the Sayr UI. Say which role and why, in one line:
 

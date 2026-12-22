@@ -1,4 +1,4 @@
-# Issue tracker: Sayr platform (read-only)
+# Issue tracker: Sayr platform
 
 Issues and tasks for this repo live on **Sayr itself** — the `platform` organization at
 <https://platform.sayr.io>. This repo is Sayr's own source, so we dogfood our own tracker.
@@ -9,15 +9,23 @@ GitHub issues on the assumption they will reach Sayr — they will not. The GitH
 keywords (`fixes`, `closes`, `resolves`, `blocked by`, `ref`, `sayr`); it does **not** sync
 issues in either direction.
 
-## Agents read; they do not write
+## Keep the tasks you work on up to date
 
-There is no agent-writable API for Sayr tasks today. `@sayrio/public` is read-only, and API
-keys exist only as system keys in the admin console. Task 31 ("MCP Support") on the platform
-org tracks adding a write surface; until it lands, the contract is:
+Agents can write to the tracker through the Sayr MCP (`create_comment`, `update_task`, …) or the
+logged-in `sayr` CLI. While working on a task:
 
-- **A human gives you a task URL.** You read it and work from it.
-- **You never create, edit, label, or close a task.** When a skill would normally publish to
-  the tracker, produce the ticket body as markdown in your response and let the human paste it.
+- **Status:** move it to `in-progress` when you start and `done` when its work is merged.
+- **Comments:** post when something a reader would care about happens: work started on a branch,
+  a PR opened, a decision made, a blocker hit, the work merged. One short comment per event. Don't
+  narrate every step, restate the task description, or post anything a reader can't act on.
+- **Public vs internal:** comments are public by default, and public tasks are read by people
+  outside the team. Anything dev-heavy (file paths, schema/table names, implementation detail,
+  type-check output, branch internals) goes in an **`internal`** comment (`visibility: "internal"`).
+  Public comments stay short and user-facing.
+- **Ask first** before creating or deleting tasks, publishing or deleting a release, or changing a
+  task you aren't working on.
+
+Release status updates (`create_release_status_update`) follow the same public/internal rule.
 
 ## Reading a task
 
@@ -48,8 +56,9 @@ Other useful read endpoints on the same base (`https://api.sayr.io`):
 | `/v1/organization/platform/categories` | Available categories |
 | `/v1/organization/platform/releases` | Releases |
 
-Only **public** tasks are visible through this API. If a task returns no data, it is likely
-private — ask the human to paste the contents rather than trying to authenticate.
+Only **public** tasks are visible through this API. Prefer the Sayr MCP (`get_task`) or the
+logged-in `sayr` CLI (see the `read-tasks` skill), which also see private tasks; the anonymous
+API is the fallback when neither is available.
 
 ### Descriptions are ProseKit JSON, not markdown
 
@@ -65,8 +74,7 @@ identifiers" section of `AGENTS.md`.
 
 ## When a skill says "publish to the issue tracker"
 
-Write the ticket as markdown in your response, addressed to the human. Say plainly that you
-cannot create it yourself.
+Draft the ticket as markdown in your response and ask before creating it (see "Ask first" above).
 
 ## When a skill says "fetch the relevant ticket"
 

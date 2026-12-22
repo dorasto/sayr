@@ -1,0 +1,10 @@
+{
+	"$comment": "Env vars read in code that are intentionally NOT in 1Password, with the reason. Used by scripts/env-check.ts to keep them out of the 'real gaps' list. Remove an entry when it's no longer true (the check flags stale ones).",
+	"notes": {
+		"EMAIL_PROVIDER": "optional — packages/util/src/email.ts defaults to \"usesend\" (behind an `as` cast, so the check can't see the default)",
+		"SAYR_EDITION_BAKED": "build-time only — baked into the self-host Docker images; unset everywhere else",
+		"VITE_APP_ENV": "not an env var — apps/landing/vite.config.ts sets it with `define` from APP_ENV",
+		"VITE_APP_VERSION": "not an env var — apps/landing/vite.config.ts sets it with `define`, defaulting to \"localhost\"",
+		"VITE_SAYR_EDITION": "not an env var — set by `define` in the Vite configs and by the dev:ce / dev:cloud scripts"
+	}
+}

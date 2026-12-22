@@ -23,6 +23,10 @@
     "env:ps:all": "powershell -Command \"./gen.ps1 Sayr sayr-dev-local ./apps/worker/.env; ./gen.ps1 Sayr sayr-dev-local ./apps/backend/.env; ./gen.ps1 Sayr sayr-dev-local ./apps/start/.env; ./gen.ps1 Sayr sayr-dev-local ./packages/database/.env; ./gen.ps1 Sayr sayr-marketing-dev ./apps/marketing/.env\"",
     "env:local:all": "bash -c '[ -s .env.local ] || { echo \"root .env.local is missing or empty\" >&2; exit 1; }; for d in apps/worker apps/backend apps/start apps/marketing packages/database; do cp .env.local \"$d/.env.local\"; done'",
     "env:local:ps:all": "powershell -Command \"if (-not (Test-Path .env.local) -or (Get-Item .env.local).Length -eq 0) { Write-Error 'root .env.local is missing or empty'; exit 1 }; foreach ($d in 'apps/worker','apps/backend','apps/start','apps/marketing','packages/database') { Copy-Item .env.local (Join-Path $d '.env.local') -Force }\"",
+    "env:gen": "bun scripts/env-gen.ts dev",
+    "env:gen:prod": "bun scripts/env-gen.ts prod",
+    "env:check": "bun scripts/env-check.ts --base main",
+    "dev:all:gen": "pnpm install && pnpm env:gen && turbo dev --filter=backend --filter=start --filter=integrations --filter=landing --filter=@repo/database",
     "create-integration": "pnpm -F @repo/create-integration start"
   },
   "devDependencies": {

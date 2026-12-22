@@ -130,6 +130,15 @@ pnpm -F marketing dev             # Marketing site only
 pnpm -F worker dev                # GitHub webhook processor only
 ```
 
+### Environment variables
+```bash
+pnpm env:gen                      # Write every .env.local from 1Password (sayr-shared-gen + sayr-dev-gen in the Sayr vault)
+pnpm env:gen:prod                 # Write .env.zerops (shared + prod) to paste into Zerops; prints what changed since last time
+pnpm env:check                    # Env var names in code vs env-keys.json vs zerops.yml (and Zerops, with ZEROPS_TOKEN)
+pnpm dev:all:gen                  # install + env:gen + dev
+```
+`scripts/env-gen.ts` needs the 1Password desktop app with CLI integration, so run it from a normal terminal (not inside Paseo). Put personal local changes in a root `.env.override` (`KEY=value` lines, gitignored): they replace or add keys in the dev output only, never prod. Commit `env-keys.json` (names only) after adding or moving keys. Ported from doras-mono; keep the two in step.
+
 ### Build & Quality
 ```bash
 pnpm build                        # Build all apps (turbo build)
@@ -333,7 +342,7 @@ Configuration for the [mattpocock/skills](https://github.com/mattpocock/skills) 
 
 ### Issue tracker
 
-Tasks live on Sayr itself — the `platform` org at <https://platform.sayr.io>. **Read-only for agents**: a human gives you a task URL, you read it via `https://api.sayr.io/v1/organization/platform/tasks/<shortId>`. Never create or edit tasks, and never write to the GitHub mirror. See `docs/agents/issue-tracker.md`.
+Tasks live on Sayr itself — the `platform` org at <https://platform.sayr.io>. Read them with the Sayr MCP or the `sayr` CLI (`read-tasks` skill). **Keep the task you're working on up to date**: status as work progresses, and a short comment at each meaningful event (started, PR opened, decision, blocker, merged), with nothing a reader can't use. Public comments are user-facing; anything dev-heavy is an `internal` comment. Ask before creating/deleting tasks or publishing releases, and never write to the GitHub mirror. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
