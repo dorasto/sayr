@@ -646,7 +646,8 @@ function ArticlePage({
 						variant={changesDoc ? "secondary" : "ghost"}
 						size="sm"
 						aria-label="Show changes from Live"
-						title="Show changes from Live"
+						tooltipText="Show changes from Live"
+						tooltipSide="bottom"
 						className={TOOLBAR_ICON_BUTTON}
 						onClick={() => setChangesDoc(changesDoc ? null : draft.currentContent())}
 					>
@@ -658,7 +659,8 @@ function ArticlePage({
 						variant={view.kind === "draft" ? "secondary" : "ghost"}
 						size="sm"
 						aria-label={view.kind === "draft" ? "Back to Live" : "Open the draft"}
-						title={view.kind === "draft" ? "Back to Live" : "Open the draft"}
+						tooltipText={view.kind === "draft" ? "Back to Live" : "Open the draft"}
+						tooltipSide="bottom"
 						className={TOOLBAR_ICON_BUTTON}
 						onClick={() => setView({ kind: view.kind === "draft" ? "live" : "draft" })}
 					>

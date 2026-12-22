@@ -10,6 +10,7 @@ import {
 	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
 } from "@repo/ui/components/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@repo/ui/components/tooltip";
 import { cn } from "@repo/ui/lib/utils";
 import { formatDateCompact, getInitials } from "@repo/util";
 import {
@@ -65,9 +66,16 @@ function PrivateMarker({ article }: { article: ArticleItem }) {
 				: null;
 	if (!title) return null;
 	return (
-		<span title={title} className="shrink-0 text-muted-foreground">
-			<IconEyeOff className="size-3.5" />
-		</span>
+		<Tooltip>
+			<TooltipTrigger
+				render={
+					<span className="shrink-0 text-muted-foreground">
+						<IconEyeOff className="size-3.5" />
+					</span>
+				}
+			/>
+			<TooltipContent>{title}</TooltipContent>
+		</Tooltip>
 	);
 }
 
@@ -102,10 +110,17 @@ function AuthorAvatar({ article }: { article: ArticleItem }) {
 	const author = article.author;
 	if (!author) return <span className="size-4 shrink-0" aria-hidden />;
 	return (
-		<Avatar className="size-4 shrink-0" title={author.displayName || author.name}>
-			<AvatarImage src={author.image ?? undefined} alt={author.name} />
-			<AvatarFallback className="text-[8px]">{getInitials(author.name)}</AvatarFallback>
-		</Avatar>
+		<Tooltip>
+			<TooltipTrigger
+				render={
+					<Avatar className="size-4 shrink-0">
+						<AvatarImage src={author.image ?? undefined} alt={author.name} />
+						<AvatarFallback className="text-[8px]">{getInitials(author.name)}</AvatarFallback>
+					</Avatar>
+				}
+			/>
+			<TooltipContent>{author.displayName || author.name}</TooltipContent>
+		</Tooltip>
 	);
 }
 

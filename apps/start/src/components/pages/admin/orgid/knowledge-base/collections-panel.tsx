@@ -9,6 +9,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@repo/ui/components/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@repo/ui/components/tooltip";
 import { cn } from "@repo/ui/lib/utils";
 import { IconDots, IconEyeOff, IconFolder, IconPencil, IconPlus, IconTrash } from "@tabler/icons-react";
 import { useMemo, useRef, useState } from "react";
@@ -88,9 +89,16 @@ function CollectionRow({
 				<IconFolder className={cn("size-3.5 shrink-0", active ? "text-foreground" : "text-muted-foreground")} />
 				<span className="min-w-0 truncate">{collection.name}</span>
 				{collection.visible === "private" && (
-					<span title="Private collection" className="shrink-0 text-muted-foreground">
-						<IconEyeOff className="size-3.5" />
-					</span>
+					<Tooltip>
+						<TooltipTrigger
+							render={
+								<span className="shrink-0 text-muted-foreground">
+									<IconEyeOff className="size-3.5" />
+								</span>
+							}
+						/>
+						<TooltipContent>Private collection</TooltipContent>
+					</Tooltip>
 				)}
 				<span
 					className={cn(
@@ -188,7 +196,7 @@ export function KnowledgeBasePanelContent() {
 									size="icon"
 									className="ml-auto size-5"
 									disabled={!!createBlockedMessage}
-									title={createBlockedMessage ?? "New collection"}
+									tooltipText={createBlockedMessage ?? "New collection"}
 									aria-label="New collection"
 								>
 									<IconPlus className="size-3.5" />

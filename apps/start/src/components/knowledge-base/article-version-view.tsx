@@ -59,7 +59,8 @@ export function ArticleVersionActions({ version }: { version: number }) {
 							variant={restoreOpen ? "secondary" : "ghost"}
 							size="sm"
 							aria-label="Restore to draft"
-							title="Restore to draft"
+							tooltipText="Restore to draft"
+							tooltipSide="bottom"
 							className={TOOLBAR_ICON_BUTTON}
 						>
 							<IconArrowBackUp className="h-4 w-4" />
@@ -71,7 +72,8 @@ export function ArticleVersionActions({ version }: { version: number }) {
 				variant="ghost"
 				size="sm"
 				aria-label="Close version"
-				title="Close version"
+				tooltipText="Close version"
+				tooltipSide="bottom"
 				className={TOOLBAR_ICON_BUTTON}
 				onClick={() => setView({ kind: "live" })}
 			>
