@@ -67,6 +67,19 @@ export async function gdprExportWorker(job: JobGroups["main"] & { type: "gdpr_ex
 		})
 	);
 
+	// KNOWLEDGE BASE
+	const kbArticles = await traceAsync("kb_articles", () =>
+		db.query.kbArticle.findMany({
+			where: () => eq(schema.kbArticle.authorId, userId),
+		})
+	);
+
+	const kbFeedback = await traceAsync("kb_feedback", () =>
+		db.query.kbArticleFeedback.findMany({
+			where: () => eq(schema.kbArticleFeedback.userId, userId),
+		})
+	);
+
 	// NOTIFICATIONS
 	const notifications = await traceAsync("notifications", () =>
 		db.query.notification.findMany({
@@ -97,6 +110,10 @@ export async function gdprExportWorker(job: JobGroups["main"] & { type: "gdpr_ex
 			comments,
 			timeline,
 			votes,
+			knowledgeBase: {
+				articles: kbArticles,
+				feedback: kbFeedback,
+			},
 		},
 		notifications,
 		files: fileUrls,

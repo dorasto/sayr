@@ -395,16 +395,19 @@ export const auth = betterAuth({
 			},
 			update: {
 				after: async (user, ctx) => {
-					if (isCloud()) {
-						if (user.emailVerified) {
-							await addContactToContactBook({
-								email: user.email,
-								firstName: user.name,
-								properties: {
-									user_id: user.id,
-								},
-							});
-						}
+					// Best-effort sync to the signup contact book. Never let it fail the user's own update (2FA, password,
+					// profile…), and skip it where no contact book is configured, e.g. local dev.
+					if (!isCloud() || !user.emailVerified || !process.env.USESEND_SIGNUP_CONTACT_BOOK_ID) return;
+					try {
+						await addContactToContactBook({
+							email: user.email,
+							firstName: user.name,
+							properties: {
+								user_id: user.id,
+							},
+						});
+					} catch (err) {
+						console.error("[usesend] Failed to add contact to signup contact book:", err);
 					}
 				},
 			},

@@ -5,6 +5,7 @@ export * from "./favourite";
 export * from "./github";
 export * from "./integrations";
 export * from "./issueTemplate";
+export * from "./knowledgeBase";
 export * from "./label";
 export * from "./notification";
 export * from "./organization";

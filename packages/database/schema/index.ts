@@ -29,6 +29,7 @@ export * from "./github_repository.schema";
 export * from "./integrations";
 export * from "./invite.schema";
 export * from "./jwt.schema";
+export * from "./knowledgeBase.schema";
 export * from "./label.schema";
 export * from "./member.schema";
 export * from "./oauth.schema";
