@@ -38,6 +38,7 @@ import {
 	IconLayoutSidebarRight,
 	IconLayoutSidebarRightFilled,
 	IconLink,
+	IconPencil,
 	IconRocket,
 	IconTrash,
 	IconUsers,
@@ -51,7 +52,12 @@ import { usePage, usePanel } from "@/components/generic/use-page";
 import { SubWrapper } from "@/components/generic/wrapper";
 import { ArticleFeedbackPanel } from "@/components/knowledge-base/article-feedback-panel";
 import { ArticleHistoryPanel } from "@/components/knowledge-base/article-history-panel";
-import { ArticleVersionView } from "@/components/knowledge-base/article-version-view";
+import {
+	ArticleVersionActions,
+	ArticleVersionSummary,
+	ArticleVersionView,
+	TOOLBAR_ICON_BUTTON,
+} from "@/components/knowledge-base/article-version-view";
 import { ArticleViewProvider, useArticleView } from "@/components/knowledge-base/article-view";
 import {
 	type ArticleItem,
@@ -590,6 +596,7 @@ function ArticlePage({
 		}
 		upsertArticle(result.data);
 		setChangesDoc(null);
+		setView({ kind: "live" });
 		void draft.refresh();
 		headlessToast({ title: "Published", description: article.title || "Untitled" });
 	};
@@ -615,102 +622,169 @@ function ArticlePage({
 	const hasMenu = canDiscard || (isPublished && access.canPublish) || access.canDeleteArticles;
 	const needsPublish = !isPublished || !!article?.hasUnpublishedChanges || draft.status === "unsaved";
 
-	const header = (
-		<PageHeader.Identity
-			actions={
-				<div className="flex items-center gap-1">
-					{article && hasMenu && (
-						<DropdownMenu>
-							<DropdownMenuTrigger
-								render={
-									<Button
-										ref={setMenuAnchor}
-										variant="primary"
-										size="sm"
-										aria-label="More actions"
-										className={cn(HEADER_BUTTON, "bg-transparent")}
-									>
-										<IconDots className="size-3.5" />
-									</Button>
-								}
-							/>
-							<DropdownMenuContent align="end">
-								{canDiscard && (
-									<DropdownMenuItem onClick={() => setConfirm("discard")}>
-										<IconArrowBackUp className="size-4" />
-										Discard changes
-									</DropdownMenuItem>
-								)}
-								{isPublished && access.canPublish && (
-									<DropdownMenuItem onClick={() => setConfirm("unpublish")}>
-										<IconEyeOff className="size-4" />
-										Unpublish
-									</DropdownMenuItem>
-								)}
-								{access.canDeleteArticles && (
-									<DropdownMenuItem onClick={() => setDeleteOpen(true)}>
-										<IconTrash className="size-4" />
-										Delete
-									</DropdownMenuItem>
-								)}
-							</DropdownMenuContent>
-						</DropdownMenu>
-					)}
-					<DiscardDraftPopover
-						open={confirm === "discard"}
-						onOpenChange={(open) => setConfirm(open ? "discard" : null)}
-						anchor={menuAnchor}
-						onConfirm={draft.discard}
-					/>
-					<UnpublishArticlePopover
-						open={confirm === "unpublish"}
-						onOpenChange={(open) => setConfirm(open ? "unpublish" : null)}
-						anchor={menuAnchor}
-						onConfirm={unpublish}
-					/>
+	// Toolbar, like the board's: a muted readout on the left, small icon toggles on the right.
+	const toolbarLeft =
+		view.kind === "version" ? (
+			<ArticleVersionSummary articleId={articleId} version={view.version} />
+		) : (
+			<span className="truncate text-xs text-muted-foreground">
+				{view.kind === "live"
+					? `Live · version ${article?.publishedVersion}${article?.publishedAt ? `, published ${formatDateCompact(article.publishedAt)}` : ""}`
+					: isPublished
+						? "Draft · readers see Live until you publish"
+						: "Draft · not published yet"}
+				{view.kind === "draft" && editable && statusText && draft.status !== "saved" && ` · ${statusText}`}
+			</span>
+		);
+	const toolbarRight =
+		view.kind === "version" ? (
+			<ArticleVersionActions version={view.version} />
+		) : (
+			<>
+				{view.kind === "draft" && isPublished && draft.draft?.publishedContent && (
 					<Button
-						variant="primary"
-						className={cn("gap-2 h-6 w-fit bg-accent border-transparent p-1", !panel.isOpen && "bg-transparent")}
-						onClick={() =>
-							panel.isOpen ? closePanel(ARTICLE_PANEL_ID) : sidebarActions.setOpen(ARTICLE_PANEL_ID, true)
-						}
+						variant={changesDoc ? "secondary" : "ghost"}
+						size="sm"
+						aria-label="Show changes from Live"
+						title="Show changes from Live"
+						className={TOOLBAR_ICON_BUTTON}
+						onClick={() => setChangesDoc(changesDoc ? null : draft.currentContent())}
 					>
-						{panel.isOpen ? <IconLayoutSidebarRightFilled /> : <IconLayoutSidebarRight />}
+						<IconArrowsDiff className="h-4 w-4" />
 					</Button>
-				</div>
-			}
-		>
-			<Link to="/$orgId" params={{ orgId: organization.id }}>
-				<Button variant={"primary"} className="w-fit text-xs p-1 h-auto rounded-lg bg-transparent" size={"sm"}>
-					<Avatar className="h-4 w-4">
-						<AvatarImage src={organization.logo ? ensureCdnUrl(organization.logo) : ""} alt={organization.name} />
-						<AvatarFallback className="rounded-md uppercase text-xs">
-							<IconUsers className="h-3 w-3" />
-						</AvatarFallback>
-					</Avatar>
-					<span>{organization.name}</span>
-				</Button>
-			</Link>
-			<span className="text-muted-foreground text-xs">/</span>
-			<Link to="/$orgId/knowledge-base" params={{ orgId: organization.id }}>
-				<Button
-					variant={"primary"}
-					className="w-fit text-xs p-1 h-auto rounded-lg bg-transparent gap-1"
-					size={"sm"}
-				>
-					<IconBook className="size-3.5 text-muted-foreground" />
-					<span>Knowledge base</span>
-				</Button>
-			</Link>
-			{article && (
-				<>
-					<span className="text-muted-foreground text-xs">/</span>
-					<span className={cn("min-w-0 truncate px-1 text-xs", !article.title && "text-muted-foreground")}>
-						{article.title || "Untitled"}
-					</span>
-				</>
-			)}
-		</PageHeader.Identity>
+				)}
+				{isPublished && (
+					<Button
+						variant={view.kind === "draft" ? "secondary" : "ghost"}
+						size="sm"
+						aria-label={view.kind === "draft" ? "Back to Live" : "Open the draft"}
+						title={view.kind === "draft" ? "Back to Live" : "Open the draft"}
+						className={TOOLBAR_ICON_BUTTON}
+						onClick={() => setView({ kind: view.kind === "draft" ? "live" : "draft" })}
+					>
+						<IconPencil className="h-4 w-4" />
+					</Button>
+				)}
+				{view.kind === "draft" && canPublish && (
+					<Button
+						variant="ghost"
+						size="sm"
+						className="h-6 gap-1 px-1.5 text-xs"
+						disabled={publishing || !needsPublish || draft.status === "conflict"}
+						onClick={() => void publish()}
+					>
+						<IconRocket className="size-3.5" />
+						{publishing ? "Publishing..." : "Publish"}
+					</Button>
+				)}
+			</>
+		);
+
+	const header = (
+		<>
+			<PageHeader.Identity
+				actions={
+					<div className="flex items-center gap-1">
+						{article && hasMenu && (
+							<DropdownMenu>
+								<DropdownMenuTrigger
+									render={
+										<Button
+											ref={setMenuAnchor}
+											variant="primary"
+											size="sm"
+											aria-label="More actions"
+											className={cn(HEADER_BUTTON, "bg-transparent")}
+										>
+											<IconDots className="size-3.5" />
+										</Button>
+									}
+								/>
+								<DropdownMenuContent align="end">
+									{canDiscard && (
+										<DropdownMenuItem onClick={() => setConfirm("discard")}>
+											<IconArrowBackUp className="size-4" />
+											Discard changes
+										</DropdownMenuItem>
+									)}
+									{isPublished && access.canPublish && (
+										<DropdownMenuItem onClick={() => setConfirm("unpublish")}>
+											<IconEyeOff className="size-4" />
+											Unpublish
+										</DropdownMenuItem>
+									)}
+									{access.canDeleteArticles && (
+										<DropdownMenuItem onClick={() => setDeleteOpen(true)}>
+											<IconTrash className="size-4" />
+											Delete
+										</DropdownMenuItem>
+									)}
+								</DropdownMenuContent>
+							</DropdownMenu>
+						)}
+						<DiscardDraftPopover
+							open={confirm === "discard"}
+							onOpenChange={(open) => setConfirm(open ? "discard" : null)}
+							anchor={menuAnchor}
+							onConfirm={draft.discard}
+						/>
+						<UnpublishArticlePopover
+							open={confirm === "unpublish"}
+							onOpenChange={(open) => setConfirm(open ? "unpublish" : null)}
+							anchor={menuAnchor}
+							onConfirm={unpublish}
+						/>
+						<Button
+							variant="primary"
+							className={cn(
+								"gap-2 h-6 w-fit bg-accent border-transparent p-1",
+								!panel.isOpen && "bg-transparent"
+							)}
+							onClick={() =>
+								panel.isOpen ? closePanel(ARTICLE_PANEL_ID) : sidebarActions.setOpen(ARTICLE_PANEL_ID, true)
+							}
+						>
+							{panel.isOpen ? <IconLayoutSidebarRightFilled /> : <IconLayoutSidebarRight />}
+						</Button>
+					</div>
+				}
+			>
+				<Link to="/$orgId" params={{ orgId: organization.id }}>
+					<Button variant={"primary"} className="w-fit text-xs p-1 h-auto rounded-lg bg-transparent" size={"sm"}>
+						<Avatar className="h-4 w-4">
+							<AvatarImage
+								src={organization.logo ? ensureCdnUrl(organization.logo) : ""}
+								alt={organization.name}
+							/>
+							<AvatarFallback className="rounded-md uppercase text-xs">
+								<IconUsers className="h-3 w-3" />
+							</AvatarFallback>
+						</Avatar>
+						<span>{organization.name}</span>
+					</Button>
+				</Link>
+				<span className="text-muted-foreground text-xs">/</span>
+				<Link to="/$orgId/knowledge-base" params={{ orgId: organization.id }}>
+					<Button
+						variant={"primary"}
+						className="w-fit text-xs p-1 h-auto rounded-lg bg-transparent gap-1"
+						size={"sm"}
+					>
+						<IconBook className="size-3.5 text-muted-foreground" />
+						<span>Knowledge base</span>
+					</Button>
+				</Link>
+				{article && (
+					<>
+						<span className="text-muted-foreground text-xs">/</span>
+						<span className={cn("min-w-0 truncate px-1 text-xs", !article.title && "text-muted-foreground")}>
+							{article.title || "Untitled"}
+						</span>
+					</>
+				)}
+			</PageHeader.Identity>
+			{article && <PageHeader.Toolbar className="border-b-0" left={toolbarLeft} right={toolbarRight} />}
+		</>
 	);
 
 	return (
@@ -719,63 +793,6 @@ function ArticlePage({
 				{article ? (
 					<SubWrapper style="compact" className="max-w-4xl gap-3">
 						{readOnlyReason && <p className="text-xs text-muted-foreground">{readOnlyReason}</p>}
-						{(isPublished || view.kind === "version") && (
-							<div className="flex items-center gap-0.5">
-								{(["live", "draft"] as const).map((kind) => (
-									<Button
-										key={kind}
-										variant="primary"
-										size="sm"
-										disabled={kind === "live" && !isPublished}
-										className={cn(HEADER_BUTTON, view.kind === kind ? "bg-accent" : "bg-transparent")}
-										onClick={() => setView({ kind })}
-									>
-										{kind === "live" ? "Live" : "Draft"}
-									</Button>
-								))}
-							</div>
-						)}
-						{view.kind === "live" && article.publishedAt && (
-							<p className="text-xs text-muted-foreground">
-								What readers see. Version {article.publishedVersion}, published{" "}
-								{formatDateCompact(article.publishedAt)}.
-							</p>
-						)}
-						{view.kind === "draft" && editable && (
-							<div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-								<span>
-									{isPublished
-										? "You're editing the draft. Readers see Live until you publish."
-										: "Not published yet. Readers can't see this article until you publish."}
-								</span>
-								{statusText && draft.status !== "saved" && <span>· {statusText}</span>}
-								<span className="ml-auto flex items-center gap-1">
-									{isPublished && draft.draft?.publishedContent && (
-										<Button
-											variant="primary"
-											size="sm"
-											className={cn(HEADER_BUTTON, changesDoc ? "bg-accent" : "bg-transparent")}
-											onClick={() => setChangesDoc(changesDoc ? null : draft.currentContent())}
-										>
-											<IconArrowsDiff className="size-3.5" />
-											Show changes
-										</Button>
-									)}
-									{canPublish && (
-										<Button
-											variant="primary"
-											size="sm"
-											className={cn(HEADER_BUTTON, "bg-transparent")}
-											disabled={publishing || !needsPublish || draft.status === "conflict"}
-											onClick={() => void publish()}
-										>
-											<IconRocket className="size-3.5" />
-											{publishing ? "Publishing..." : "Publish"}
-										</Button>
-									)}
-								</span>
-							</div>
-						)}
 						<InlineText
 							value={article.title}
 							maxLength={300}
