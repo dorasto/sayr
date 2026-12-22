@@ -12,6 +12,7 @@ export {
 	parseScopeRecord,
 	recordToScopes,
 	scopeDefinition,
+	scopeGranted,
 	scopesToRecord,
 	scopeToPermissionPath,
 } from "./api-scopes";

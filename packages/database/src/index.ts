@@ -21,6 +21,7 @@ export {
 	recordToScopes,
 	resolveOrgAiStatus,
 	scopeDefinition,
+	scopeGranted,
 	scopesToRecord,
 	scopeToPermissionPath,
 } from "@repo/util";
@@ -28,7 +29,13 @@ export * as auth from "../schema/auth";
 export * as schema from "../schema/index";
 
 // Re-export team permissions types for convenience
-export { defaultTeamPermissions, type TeamPermissions } from "../schema/member.schema";
+export {
+	defaultTeamPermissions,
+	normalizeTeamPermissions,
+	TEAM_PERMISSION_CATEGORIES,
+	type TeamPermissions,
+	teamPermissionGranted,
+} from "../schema/member.schema";
 
 // Re-export organization settings types for convenience
 export {
@@ -60,6 +67,7 @@ import {
 	team,
 } from "../schema";
 import { user } from "../schema/auth";
+import { TEAM_PERMISSION_CATEGORIES, teamPermissionGranted } from "../schema/member.schema";
 import { db } from "./database";
 export { createNotificationClient };
 /** Full admin permissions - all flags set to true (for platform admins) */
@@ -89,6 +97,13 @@ const fullPermissions: TeamPermissions = {
 		approveSubmissions: true,
 		manageVotes: true,
 	},
+	knowledgeBase: {
+		manage: true,
+		manageCollections: true,
+		manageTags: true,
+		editDrafts: true,
+		publishDrafts: true,
+	},
 };
 
 /**
@@ -114,6 +129,7 @@ export type PermissionPath =
 	| `content.${keyof TeamPermissions["content"]}`
 	| `tasks.${keyof TeamPermissions["tasks"]}`
 	| `moderation.${keyof TeamPermissions["moderation"]}`
+	| `knowledgeBase.${keyof TeamPermissions["knowledgeBase"]}`
 	| "members";
 
 /**
@@ -188,23 +204,17 @@ export async function hasOrgPermission(userId: string, orgId: string, permPath: 
 	if (!teamsPerms.length) {
 		// Member exists but has no teams — fall back to default permissions
 		// so they can still perform basic actions (create tasks, change status/priority)
-		const [category, key] = permPath.split(".") as [keyof TeamPermissions, string];
-		return (defaultPerms[category] as Record<string, boolean>)?.[key] === true;
+		const [category, key] = permPath.split(".") as [string, string];
+		return teamPermissionGranted(defaultPerms, category, key);
 	}
 
 	// 4️⃣ Administrator = full access override
 	const isAdmin = teamsPerms.some((t) => t.permissions?.admin?.administrator);
 	if (isAdmin) return true;
 
-	// 5️⃣ Parse the permission path and check
-	const [category, key] = permPath.split(".") as [keyof TeamPermissions, string];
-	const allowed = teamsPerms.some((t) => {
-		const perms = t.permissions as TeamPermissions | null;
-		if (!perms || !perms[category]) return false;
-		return (perms[category] as Record<string, boolean>)[key] === true;
-	});
-
-	return allowed;
+	// 5️⃣ Parse the permission path and check (including implied flags, e.g. knowledgeBase.manage)
+	const [category, key] = permPath.split(".") as [string, string];
+	return teamsPerms.some((t) => teamPermissionGranted(t.permissions, category, key));
 }
 
 type PublicAccessCheck = "enablePublicPage" | "publicActions" | "both";
@@ -283,14 +293,10 @@ export async function getOrgPermissions(userId: string, orgId: string): Promise<
 	const combined: TeamPermissions = JSON.parse(JSON.stringify(defaultPerms));
 
 	for (const { permissions } of teamsPerms) {
-		const perms = permissions as TeamPermissions | null;
-		if (!perms) continue;
-
-		// Merge each category
-		for (const category of ["admin", "content", "tasks", "moderation"] as const) {
-			if (!perms[category]) continue;
-			for (const [key, value] of Object.entries(perms[category])) {
-				if (value === true) {
+		// Merge each category, including implied flags (knowledgeBase.manage grants the rest of knowledgeBase)
+		for (const category of TEAM_PERMISSION_CATEGORIES) {
+			for (const key of Object.keys(combined[category])) {
+				if (teamPermissionGranted(permissions, category, key)) {
 					(combined[category] as Record<string, boolean>)[key] = true;
 				}
 			}
@@ -299,7 +305,7 @@ export async function getOrgPermissions(userId: string, orgId: string): Promise<
 
 	// 6️⃣ If any team is admin, mark *all* permissions true
 	if (isAdmin) {
-		for (const category of ["admin", "content", "tasks", "moderation"] as const) {
+		for (const category of TEAM_PERMISSION_CATEGORIES) {
 			for (const key of Object.keys(combined[category])) {
 				(combined[category] as Record<string, boolean>)[key] = true;
 			}

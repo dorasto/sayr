@@ -13,6 +13,7 @@ import {
 	getIssueTemplates,
 	getLabels,
 	getOrganizationMembers,
+	normalizeTeamPermissions,
 	type OrganizationSettings,
 	publicOrganizationRedactions,
 	schema,
@@ -3434,16 +3435,9 @@ apiRouteAdminOrganization.post("/team", async (c) => {
 		return c.json({ success: false, error: getLimitReachedMessage("teams", teamOrg?.plan) }, 403);
 	}
 
+	// Fills missing categories/flags with defaults and drops anything unknown or non-boolean.
 	const teamPermissions: TeamPermissions = permissions
-		? {
-				admin: { ...defaultTeamPermissions.admin, ...permissions.admin },
-				content: { ...defaultTeamPermissions.content, ...permissions.content },
-				tasks: { ...defaultTeamPermissions.tasks, ...permissions.tasks },
-				moderation: {
-					...defaultTeamPermissions.moderation,
-					...permissions.moderation,
-				},
-			}
+		? normalizeTeamPermissions(permissions)
 		: defaultTeamPermissions;
 
 	const team = await traceAsync(
@@ -3495,16 +3489,9 @@ apiRouteAdminOrganization.patch("/team", async (c) => {
 		return c.json({ success: false, error: "You don't have permission to edit teams." }, 401);
 	}
 
+	// Fills missing categories/flags with defaults and drops anything unknown or non-boolean.
 	const teamPermissions: TeamPermissions = permissions
-		? {
-				admin: { ...defaultTeamPermissions.admin, ...permissions.admin },
-				content: { ...defaultTeamPermissions.content, ...permissions.content },
-				tasks: { ...defaultTeamPermissions.tasks, ...permissions.tasks },
-				moderation: {
-					...defaultTeamPermissions.moderation,
-					...permissions.moderation,
-				},
-			}
+		? normalizeTeamPermissions(permissions)
 		: defaultTeamPermissions;
 
 	const team = await traceAsync(

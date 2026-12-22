@@ -9,6 +9,7 @@ import {
 	parseScope,
 	parseScopeRecord,
 	recordToScopes,
+	scopeGranted,
 	scopesToRecord,
 	scopeToPermissionPath,
 } from "./api-scopes";
@@ -137,6 +138,43 @@ describe("keyScopeAllows", () => {
 	it("denies a resource bucket that isn't an array", () => {
 		// biome-ignore lint/suspicious/noExplicitAny: intentionally malformed input for the test
 		expect(keyScopeAllows({ tasks: "create" } as any, "tasks.create")).toBe(false);
+	});
+});
+
+describe("knowledge base scopes (SAY-118)", () => {
+	it("maps every knowledge base scope to its own permission, and read to membership", () => {
+		expect(scopeToPermissionPath("knowledgeBase.read")).toBe("members");
+		for (const action of ["manage", "manageCollections", "manageTags", "editDrafts", "publishDrafts"] as const) {
+			expect(scopeToPermissionPath(`knowledgeBase.${action}`)).toBe(`knowledgeBase.${action}`);
+		}
+	});
+
+	it("manage implies the other knowledge base write scopes", () => {
+		for (const scope of [
+			"knowledgeBase.manageCollections",
+			"knowledgeBase.manageTags",
+			"knowledgeBase.editDrafts",
+			"knowledgeBase.publishDrafts",
+		] as const) {
+			expect(scopeGranted(["knowledgeBase.manage"], scope)).toBe(true);
+			expect(keyScopeAllows({ knowledgeBase: ["manage"] }, scope)).toBe(true);
+		}
+	});
+
+	it("manage does not imply read, and nothing else implies manage", () => {
+		expect(scopeGranted(["knowledgeBase.manage"], "knowledgeBase.read")).toBe(false);
+		expect(scopeGranted(["knowledgeBase.publishDrafts", "knowledgeBase.editDrafts"], "knowledgeBase.manage")).toBe(
+			false
+		);
+	});
+
+	it("editing drafts does not allow publishing", () => {
+		expect(scopeGranted(["knowledgeBase.editDrafts"], "knowledgeBase.publishDrafts")).toBe(false);
+		expect(keyScopeAllows({ knowledgeBase: ["editDrafts"] }, "knowledgeBase.publishDrafts")).toBe(false);
+	});
+
+	it("ignores unknown granted scopes", () => {
+		expect(scopeGranted(["knowledgeBase.everything"], "knowledgeBase.publishDrafts")).toBe(false);
 	});
 });
 

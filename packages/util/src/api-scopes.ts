@@ -16,7 +16,7 @@
  */
 
 /** Top-level scope groupings. Mirrors the `TeamPermissions` categories we expose. */
-export type ApiKeyScopeResource = "tasks" | "content" | "moderation";
+export type ApiKeyScopeResource = "tasks" | "content" | "moderation" | "knowledgeBase";
 
 /** Wire format used by `@better-auth/api-key`: resource -> actions. */
 export type ApiKeyScopeRecord = Record<string, string[]>;
@@ -112,6 +112,38 @@ export const API_KEY_SCOPES = {
 			// needs `tasks.comment`. Release comments are stricter, mirroring the web
 			// app: editing OR deleting someone else's release comment needs this scope.
 			description: "Delete task comments written by others, and edit or delete others' release comments.",
+		},
+	},
+	knowledgeBase: {
+		read: {
+			permission: "members",
+			label: "Read knowledge base",
+			description: "List and read collections, articles and drafts, including private ones.",
+		},
+		manage: {
+			permission: "knowledgeBase.manage",
+			label: "Manage knowledge base",
+			description: "Full knowledge base access: includes every knowledge base scope below.",
+		},
+		manageCollections: {
+			permission: "knowledgeBase.manageCollections",
+			label: "Manage collections",
+			description: "Create, edit, reorder and delete collections.",
+		},
+		manageTags: {
+			permission: "knowledgeBase.manageTags",
+			label: "Manage article tags",
+			description: "Create, edit and delete knowledge base tags.",
+		},
+		editDrafts: {
+			permission: "knowledgeBase.editDrafts",
+			label: "Edit drafts",
+			description: "Create articles and edit their drafts.",
+		},
+		publishDrafts: {
+			permission: "knowledgeBase.publishDrafts",
+			label: "Publish drafts",
+			description: "Publish a draft, or unpublish an article.",
 		},
 	},
 } as const satisfies Record<ApiKeyScopeResource, Record<string, ScopeDefinition>>;
@@ -217,10 +249,31 @@ export function recordToScopes(record: ApiKeyScopeRecord | null | undefined): Ap
  * the backend, which is the only place both halves are checked together.
  */
 export function keyScopeAllows(record: ApiKeyScopeRecord | null | undefined, scope: ApiKeyScope): boolean {
-	const parsed = parseScope(scope);
-	if (!parsed || !record) return false;
-	const actions = record[parsed.resource];
-	return Array.isArray(actions) && actions.includes(parsed.action);
+	if (!record) return false;
+	return scopeGranted(recordToScopes(record), scope);
+}
+
+/**
+ * Scopes that include others, mirroring implied team permissions (`knowledgeBase.manage` grants the rest of
+ * `knowledgeBase`, see `teamPermissionGranted` in `@repo/database`). `knowledgeBase.read` stays separate: it maps
+ * to membership, not to a knowledge base permission.
+ */
+const IMPLIED_SCOPES: Partial<Record<ApiKeyScope, readonly ApiKeyScope[]>> = {
+	"knowledgeBase.manage": [
+		"knowledgeBase.manageCollections",
+		"knowledgeBase.manageTags",
+		"knowledgeBase.editDrafts",
+		"knowledgeBase.publishDrafts",
+	],
+};
+
+/**
+ * True iff a list of granted scopes (an API key's, or an MCP token's) includes `scope`, directly or through a
+ * scope that implies it. Like `keyScopeAllows`, only half of an authorization decision.
+ */
+export function scopeGranted(granted: readonly string[], scope: ApiKeyScope): boolean {
+	if (granted.includes(scope)) return true;
+	return granted.some((g) => isApiKeyScope(g) && IMPLIED_SCOPES[g]?.includes(scope) === true);
 }
 
 /**
