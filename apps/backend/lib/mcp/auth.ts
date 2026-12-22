@@ -1,6 +1,6 @@
 import type { PermissionPath } from "@repo/database";
 import type { ApiKeyScope } from "@repo/util";
-import { scopeToPermissionPath } from "@repo/util";
+import { scopeGranted, scopeToPermissionPath } from "@repo/util";
 import { traceOrgPermissionCheck } from "@/util";
 
 /**
@@ -12,7 +12,8 @@ import { traceOrgPermissionCheck } from "@/util";
  * grant in its own right.
  */
 export function mcpTokenHasScope(grantedScopes: readonly string[], scope: ApiKeyScope): boolean {
-	return grantedScopes.includes(scope);
+	// Same scope matching as API keys, including implied scopes (knowledgeBase.manage).
+	return scopeGranted(grantedScopes, scope);
 }
 
 export async function assertMcpAccess(

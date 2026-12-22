@@ -381,6 +381,7 @@ const fullAdminPermissions: TeamPermissions = {
 		manageCategories: true,
 		manageLabels: true,
 		manageViews: true,
+		manageReleases: true,
 	},
 	tasks: {
 		create: true,
@@ -394,6 +395,13 @@ const fullAdminPermissions: TeamPermissions = {
 		manageComments: true,
 		approveSubmissions: true,
 		manageVotes: true,
+	},
+	knowledgeBase: {
+		manage: true,
+		manageCollections: true,
+		manageTags: true,
+		editDrafts: true,
+		publishDrafts: true,
 	},
 };
 

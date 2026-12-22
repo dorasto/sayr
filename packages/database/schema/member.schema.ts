@@ -49,6 +49,13 @@ export const team = table(
 					approveSubmissions: false,
 					manageVotes: false,
 				},
+				knowledgeBase: {
+					manage: false,
+					manageCollections: false,
+					manageTags: false,
+					editDrafts: false,
+					publishDrafts: false,
+				},
 			}),
 		createdAt: v.timestamp("created_at").$defaultFn(() => new Date()),
 		updatedAt: v
@@ -203,6 +210,22 @@ export interface TeamPermissions {
 		/** Manage votes (reset, fraud detection) */
 		manageVotes: boolean;
 	};
+	/**
+	 * Knowledge base (SAY-118). Missing on teams saved before it existed: read through
+	 * `normalizeTeamPermissions`, which fills it with the defaults (no access).
+	 */
+	knowledgeBase: {
+		/** Full knowledge base access: implies every flag below (see `teamPermissionGranted`) */
+		manage: boolean;
+		/** Create, edit, reorder and delete collections */
+		manageCollections: boolean;
+		/** Create, edit and delete knowledge base tags */
+		manageTags: boolean;
+		/** Create articles and edit their drafts */
+		editDrafts: boolean;
+		/** Publish a draft, or unpublish an article */
+		publishDrafts: boolean;
+	};
 }
 
 /** Default permissions for new teams */
@@ -232,7 +255,57 @@ export const defaultTeamPermissions: TeamPermissions = {
 		approveSubmissions: false,
 		manageVotes: false,
 	},
+	knowledgeBase: {
+		manage: false,
+		manageCollections: false,
+		manageTags: false,
+		editDrafts: false,
+		publishDrafts: false,
+	},
 };
+
+/** Permission categories, in display order. */
+export const TEAM_PERMISSION_CATEGORIES = ["admin", "content", "tasks", "moderation", "knowledgeBase"] as const;
+
+/**
+ * Fills in any category or flag missing from stored team permissions with the defaults, and drops anything
+ * unknown. Use it whenever permissions are read from the database or a request: teams saved before a category
+ * existed (e.g. `knowledgeBase`) don't have it.
+ */
+export function normalizeTeamPermissions(input: unknown): TeamPermissions {
+	const source = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+	const out = {} as Record<string, Record<string, boolean>>;
+	for (const category of TEAM_PERMISSION_CATEGORIES) {
+		const defaults = defaultTeamPermissions[category] as Record<string, boolean>;
+		const given = (source[category] && typeof source[category] === "object" ? source[category] : {}) as Record<
+			string,
+			unknown
+		>;
+		out[category] = {};
+		for (const key of Object.keys(defaults)) {
+			out[category][key] = typeof given[key] === "boolean" ? (given[key] as boolean) : (defaults[key] as boolean);
+		}
+	}
+	return out as unknown as TeamPermissions;
+}
+
+/**
+ * Flags granted implicitly by another flag in the same category. `knowledgeBase.manage` is full knowledge base
+ * access. (`admin.administrator` granting everything is handled by the callers, as before.)
+ */
+const IMPLIED_BY: Partial<Record<(typeof TEAM_PERMISSION_CATEGORIES)[number], string>> = {
+	knowledgeBase: "manage",
+};
+
+/** Whether one team's permissions grant `category.key`, including implied flags. */
+export function teamPermissionGranted(permissions: unknown, category: string, key: string): boolean {
+	const perms = normalizeTeamPermissions(permissions) as unknown as Record<string, Record<string, boolean>>;
+	const group = perms[category];
+	if (!group) return false;
+	if (group[key] === true) return true;
+	const implier = IMPLIED_BY[category as keyof typeof IMPLIED_BY];
+	return implier !== undefined && key in group && group[implier] === true;
+}
 
 // a single team row
 export type OrganizationTeamType = typeof team.$inferSelect;

@@ -30,6 +30,13 @@ function permissions(overrides: {
 			...overrides.tasks,
 		},
 		moderation: { manageComments: false, approveSubmissions: false, manageVotes: false },
+		knowledgeBase: {
+			manage: false,
+			manageCollections: false,
+			manageTags: false,
+			editDrafts: false,
+			publishDrafts: false,
+		},
 	};
 }
 

@@ -29,7 +29,26 @@ const defaultTeamPermissions: TeamPermissions = {
 		approveSubmissions: false,
 		manageVotes: false,
 	},
+	knowledgeBase: {
+		manage: false,
+		manageCollections: false,
+		manageTags: false,
+		editDrafts: false,
+		publishDrafts: false,
+	},
 };
+
+/**
+ * A team's stored permissions with any missing group or flag filled from the defaults. Teams saved before a group
+ * existed (e.g. the knowledge base) don't have it. Mirrors `normalizeTeamPermissions` in `@repo/database`.
+ */
+function withDefaultPermissions(permissions: Partial<TeamPermissions> | null | undefined): TeamPermissions {
+	const merged = {} as Record<string, Record<string, boolean>>;
+	for (const [category, defaults] of Object.entries(defaultTeamPermissions)) {
+		merged[category] = { ...defaults, ...(permissions?.[category as keyof TeamPermissions] ?? {}) };
+	}
+	return merged as unknown as TeamPermissions;
+}
 
 import { Avatar, AvatarFallback, AvatarImage } from "@repo/ui/components/avatar";
 import { Badge } from "@repo/ui/components/badge";
@@ -55,6 +74,7 @@ import { Switch } from "@repo/ui/components/switch";
 import { Textarea } from "@repo/ui/components/textarea";
 import { cn } from "@repo/ui/lib/utils";
 import {
+	IconBook,
 	IconChevronDown,
 	IconDeviceFloppy,
 	IconDots,
@@ -98,7 +118,7 @@ export default function SettingsOrganizationPageTeamSettings({
 	// Form state
 	const [name, setName] = useState(team?.name || "");
 	const [description, setDescription] = useState(team?.description || "");
-	const [permissions, setPermissions] = useState<TeamPermissions>(team?.permissions || defaultTeamPermissions);
+	const [permissions, setPermissions] = useState<TeamPermissions>(withDefaultPermissions(team?.permissions));
 	const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 	const [addMemberOpen, setAddMemberOpen] = useState(false);
 
@@ -107,6 +127,7 @@ export default function SettingsOrganizationPageTeamSettings({
 	const [contentOpen, setContentOpen] = useState(true);
 	const [tasksOpen, setTasksOpen] = useState(true);
 	const [moderationOpen, setModerationOpen] = useState(true);
+	const [knowledgeBaseOpen, setKnowledgeBaseOpen] = useState(true);
 
 	useServerEventsSubscription({
 		serverEvents,
@@ -121,7 +142,7 @@ export default function SettingsOrganizationPageTeamSettings({
 		? name.length > 0
 		: name !== team?.name ||
 			description !== (team?.description || "") ||
-			JSON.stringify(permissions) !== JSON.stringify(team?.permissions);
+			JSON.stringify(permissions) !== JSON.stringify(withDefaultPermissions(team?.permissions));
 
 	// Reset form when team changes
 	useEffect(() => {
@@ -308,7 +329,29 @@ export default function SettingsOrganizationPageTeamSettings({
 		}));
 	};
 
+	const updateKnowledgeBasePermission = (key: keyof TeamPermissions["knowledgeBase"], value: boolean) => {
+		setPermissions((prev) => ({
+			...prev,
+			knowledgeBase: { ...prev.knowledgeBase, [key]: value },
+		}));
+	};
+
 	const isAdmin = permissions.admin.administrator;
+	// "Manage knowledge base" grants every knowledge base permission (the server applies the same rule).
+	const kbManage = permissions.knowledgeBase.manage;
+	const kbRows = [
+		{
+			key: "manageCollections",
+			label: "Manage collections",
+			description: "Create, edit, reorder and delete collections",
+		},
+		{ key: "manageTags", label: "Manage tags", description: "Create, edit and delete article tags" },
+		{ key: "editDrafts", label: "Edit drafts", description: "Create articles and edit their drafts" },
+		{ key: "publishDrafts", label: "Publish drafts", description: "Make a draft live, or unpublish an article" },
+	] as const;
+	const kbGrantedCount = kbManage
+		? kbRows.length + 1
+		: kbRows.filter((row) => permissions.knowledgeBase[row.key]).length;
 
 	return (
 		<Tabs defaultValue="settings" className={"w-full min-w-full"}>
@@ -751,6 +794,56 @@ export default function SettingsOrganizationPageTeamSettings({
 									onCheckedChange={() => {}}
 									disabled={true}
 								/>
+							</div>
+						</CollapsibleContent>
+					</Collapsible>
+
+					{/* Knowledge base */}
+					<Collapsible
+						open={!isAdmin && knowledgeBaseOpen}
+						onOpenChange={setKnowledgeBaseOpen}
+						className={cn("bg-card rounded-lg", isAdmin && "pointer-events-none opacity-50")}
+						disabled={isAdmin}
+					>
+						<CollapsibleTrigger
+							className={cn(
+								"w-full flex items-center justify-between p-3 rounded-lg hover:bg-accent transition-colors",
+								!knowledgeBaseOpen && "bg-card"
+							)}
+						>
+							<div className="flex items-center gap-2">
+								<IconBook className="size-4 text-muted-foreground" />
+								<Label className="font-medium cursor-pointer">Knowledge base</Label>
+								<Badge variant="secondary" className="text-xs">
+									{kbGrantedCount}/{kbRows.length + 1}
+								</Badge>
+							</div>
+							<IconChevronDown
+								className={cn(
+									"size-4 text-muted-foreground transition-transform",
+									knowledgeBaseOpen && "rotate-180"
+								)}
+							/>
+						</CollapsibleTrigger>
+						<CollapsibleContent>
+							<div className="pl-4 pr-2 pb-2 flex flex-col gap-2">
+								<PermissionRow
+									label="Manage knowledge base"
+									description="Full access to collections, tags, drafts and publishing"
+									checked={kbManage}
+									onCheckedChange={(checked) => updateKnowledgeBasePermission("manage", checked)}
+									disabled={isAdmin}
+								/>
+								{kbRows.map((row) => (
+									<PermissionRow
+										key={row.key}
+										label={row.label}
+										description={row.description}
+										checked={kbManage || permissions.knowledgeBase[row.key]}
+										onCheckedChange={(checked) => updateKnowledgeBasePermission(row.key, checked)}
+										disabled={isAdmin || kbManage}
+									/>
+								))}
 							</div>
 						</CollapsibleContent>
 					</Collapsible>
