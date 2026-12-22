@@ -5,6 +5,7 @@ import {
 	createKbTag,
 	db,
 	deleteKbArticle,
+	deleteKbArticleFeedback,
 	deleteKbCollection,
 	deleteKbTag,
 	discardBlankKbArticle,
@@ -12,21 +13,28 @@ import {
 	getKbAdminArticle,
 	getKbAdminArticles,
 	getKbArticleDraft,
+	getKbArticleVersion,
 	getKbCollection,
 	getKbUsage,
 	isKbSlugTaken,
 	isKbTagNameTaken,
 	isOrganizationMember,
+	listKbArticleChanges,
+	listKbArticleFeedback,
 	listKbArticlesForAdmin,
+	listKbArticleVersions,
 	listKbCollections,
 	listKbTagArticleIds,
 	listKbTags,
 	nextKbPosition,
+	publishKbArticle,
 	reorderKbArticles,
 	reorderKbCollections,
+	restoreKbArticleVersion,
 	saveKbArticleDraft,
 	schema,
 	setKbArticleTags,
+	unpublishKbArticle,
 	updateKbArticle,
 	updateKbCollection,
 	updateKbTag,
@@ -36,7 +44,7 @@ import { generateSlug } from "@repo/util";
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type { AppEnv } from "@/index";
-import { findClientBysseId, sseBroadcastToRoom } from "@/routes/events";
+import { findClientBysseId, sseBroadcastPublic, sseBroadcastToRoom } from "@/routes/events";
 import type { ServerEventBaseMessage } from "@/routes/events/types";
 import { traceOrgPermissionCheck } from "@/util";
 
@@ -55,6 +63,8 @@ import { traceOrgPermissionCheck } from "@/util";
  *  - deleting an article: knowledgeBase.manageCollections
  *  - tags (create, edit, delete): knowledgeBase.manageTags; setting an article's tags: knowledgeBase.editDrafts
  *  - drafts (read: any member; save, discard: knowledgeBase.editDrafts)
+ *  - publish, unpublish: knowledgeBase.publishDrafts; restoring a version into the draft: knowledgeBase.editDrafts
+ *  - history and feedback (read: any member); removing feedback: moderation.manageVotes
  */
 
 export const apiRouteAdminKnowledgeBase = new Hono<AppEnv>();
@@ -99,6 +109,22 @@ async function planCheck(orgId: string, action: KbWriteAction) {
 	});
 	const result = checkKnowledgeBaseWrite(org?.plan, await getKbUsage(orgId), action);
 	return result.allowed ? null : { error: result.message, reason: result.reason };
+}
+
+/** Looks up an article and runs the plan check for editing it. Returns an error reply, or null when allowed. */
+async function articlePlanCheck(orgId: string, articleId: string) {
+	const current = await db.query.kbArticle.findFirst({
+		where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)),
+		columns: { visible: true },
+		with: { collection: { columns: { visible: true } } },
+	});
+	if (!current) return { status: 404 as const, body: { error: "Article not found" } };
+	const blocked = await planCheck(orgId, {
+		type: "editArticle",
+		visibility: current.visible,
+		collectionVisibility: current.collection.visible,
+	});
+	return blocked ? { status: 403 as const, body: blocked } : null;
 }
 
 /** A slug that's free in the organization: the requested one, or the base with -2, -3… appended. */
@@ -674,18 +700,8 @@ apiRouteAdminKnowledgeBase.post("/article/tags", async (c) => {
 	if (!Array.isArray(tagIds) || !tagIds.every((id) => typeof id === "string")) {
 		return c.json({ success: false, error: "tag_ids must be a list of tag ids" }, 400);
 	}
-	const current = await db.query.kbArticle.findFirst({
-		where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)),
-		columns: { id: true, visible: true },
-		with: { collection: { columns: { visible: true } } },
-	});
-	if (!current) return c.json({ success: false, error: "Article not found" }, 404);
-	const blocked = await planCheck(orgId, {
-		type: "editArticle",
-		visibility: current.visible,
-		collectionVisibility: current.collection.visible,
-	});
-	if (blocked) return c.json({ success: false, ...blocked }, 403);
+	const check = await articlePlanCheck(orgId, articleId);
+	if (check) return c.json({ success: false, ...check.body }, check.status);
 
 	try {
 		await setKbArticleTags(orgId, articleId, tagIds, userId || null);
@@ -748,18 +764,8 @@ apiRouteAdminKnowledgeBase.post("/article/draft/save", async (c) => {
 	if (JSON.stringify(content).length > MAX_DRAFT_BYTES) {
 		return c.json({ success: false, error: "This article is too large to save." }, 413);
 	}
-	const current = await db.query.kbArticle.findFirst({
-		where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)),
-		columns: { id: true, visible: true },
-		with: { collection: { columns: { visible: true } }, draft: { columns: { content: true } } },
-	});
-	if (!current) return c.json({ success: false, error: "Article not found" }, 404);
-	const blocked = await planCheck(orgId, {
-		type: "editArticle",
-		visibility: current.visible,
-		collectionVisibility: current.collection.visible,
-	});
-	if (blocked) return c.json({ success: false, ...blocked }, 403);
+	const check = await articlePlanCheck(orgId, articleId);
+	if (check) return c.json({ success: false, ...check.body }, check.status);
 
 	try {
 		const result = await saveKbArticleDraft(orgId, articleId, content, baseRevision, userId || null);
@@ -817,4 +823,174 @@ apiRouteAdminKnowledgeBase.post("/article/draft/discard", async (c) => {
 	});
 	await broadcastArticles(orgId, [articleId], sseClientId);
 	return c.json({ success: true, data: { content: draft.content, revision: draft.revision } });
+});
+
+// ─── Publishing (SAY-123) ────────────────────────────────────────────────────
+
+/** Whether readers can see the article: published, public, in a public collection. */
+async function isLiveKbArticle(orgId: string, articleId: string) {
+	const row = await db.query.kbArticle.findFirst({
+		where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)),
+		columns: { publishedAt: true, visible: true },
+		with: { collection: { columns: { visible: true } } },
+	});
+	return !!row?.publishedAt && row.visible === "public" && row.collection.visible === "public";
+}
+
+/**
+ * Tells open public pages that an article changed (published, updated or taken down). Only the id: readers refetch
+ * through the public API, which applies its own visibility rules. Sent when the article is live before or after.
+ */
+function broadcastPublicArticle(orgId: string, articleId: string) {
+	sseBroadcastPublic(orgId, { type: "UPDATE_KB_PUBLIC_ARTICLE", data: { articleId } });
+}
+
+/**
+ * Publishes the draft. `revision` is the draft revision the publisher was looking at; if someone saved since, nothing
+ * goes live and the reply is a 409 so they can check the newer draft first.
+ */
+apiRouteAdminKnowledgeBase.post("/article/publish", async (c) => {
+	const recordWideError = c.get("recordWideError");
+	const session = c.get("session");
+	const userId = session?.userId || "";
+	const { org_id: orgId, sseClientId, article_id: articleId, revision } = await c.req.json();
+
+	if (!(await traceOrgPermissionCheck(userId, orgId, "knowledgeBase.publishDrafts"))) {
+		return c.json(denied("publish articles"), 401);
+	}
+	if (typeof revision !== "number") return c.json({ success: false, error: "Invalid revision" }, 400);
+	const check = await articlePlanCheck(orgId, articleId);
+	if (check) return c.json({ success: false, ...check.body }, check.status);
+
+	try {
+		const result = await publishKbArticle(orgId, articleId, userId || null, revision);
+		if (!result.ok) {
+			if (result.reason === "not_found") return c.json({ success: false, error: "Article not found" }, 404);
+			if (result.reason === "empty") {
+				return c.json({ success: false, error: "Write something before publishing." }, 400);
+			}
+			return c.json(
+				{
+					success: false,
+					reason: "conflict",
+					error: "The draft changed since you loaded it. Check the latest changes, then publish again.",
+				},
+				409
+			);
+		}
+		await broadcastArticles(orgId, [articleId], sseClientId);
+		if (await isLiveKbArticle(orgId, articleId)) broadcastPublicArticle(orgId, articleId);
+		return c.json({ success: true, data: await getKbAdminArticle(orgId, articleId) });
+	} catch (err) {
+		await recordWideError({
+			name: "kb.article.publish.failed",
+			error: err,
+			code: "KB_ARTICLE_PUBLISH_FAILED",
+			message: "Failed to publish knowledge base article",
+			contextData: { orgId, articleId },
+		});
+		return c.json({ success: false, error: "Failed to publish article" }, 500);
+	}
+});
+
+/** Takes the article off the public page. The draft and its versions are kept. */
+apiRouteAdminKnowledgeBase.post("/article/unpublish", async (c) => {
+	const session = c.get("session");
+	const userId = session?.userId || "";
+	const { org_id: orgId, sseClientId, article_id: articleId } = await c.req.json();
+
+	if (!(await traceOrgPermissionCheck(userId, orgId, "knowledgeBase.publishDrafts"))) {
+		return c.json(denied("unpublish articles"), 401);
+	}
+	const wasLive = await isLiveKbArticle(orgId, articleId);
+	const row = await unpublishKbArticle(orgId, articleId);
+	if (!row) return c.json({ success: false, error: "Article not found" }, 404);
+	await broadcastArticles(orgId, [articleId], sseClientId);
+	if (wasLive) broadcastPublicArticle(orgId, articleId);
+	return c.json({ success: true, data: await getKbAdminArticle(orgId, articleId) });
+});
+
+// ─── History (SAY-124) ───────────────────────────────────────────────────────
+
+/** Published versions (no content) and detail changes, newest first. */
+apiRouteAdminKnowledgeBase.get("/article/:articleId/history", async (c) => {
+	const session = c.get("session");
+	const orgId = c.req.query("org_id") ?? "";
+	if (!orgId || !(await isOrganizationMember(orgId, session?.userId ?? ""))) {
+		return c.json(denied("view this knowledge base"), 401);
+	}
+	const articleId = c.req.param("articleId");
+	const [versions, changes] = await Promise.all([
+		listKbArticleVersions(orgId, articleId),
+		listKbArticleChanges(orgId, articleId),
+	]);
+	return c.json({ success: true, data: { versions, changes } });
+});
+
+/** One published version with its content, to view or compare. */
+apiRouteAdminKnowledgeBase.get("/article/:articleId/version/:version", async (c) => {
+	const session = c.get("session");
+	const orgId = c.req.query("org_id") ?? "";
+	if (!orgId || !(await isOrganizationMember(orgId, session?.userId ?? ""))) {
+		return c.json(denied("view this knowledge base"), 401);
+	}
+	const version = Number(c.req.param("version"));
+	if (!Number.isInteger(version)) return c.json({ success: false, error: "Invalid version" }, 400);
+	const row = await getKbArticleVersion(orgId, c.req.param("articleId"), version);
+	if (!row) return c.json({ success: false, error: "Version not found" }, 404);
+	return c.json({ success: true, data: row });
+});
+
+/** Copies a published version into the draft. Nothing goes live until the draft is published. */
+apiRouteAdminKnowledgeBase.post("/article/restore", async (c) => {
+	const session = c.get("session");
+	const userId = session?.userId || "";
+	const { org_id: orgId, sseClientId, article_id: articleId, version } = await c.req.json();
+
+	if (!(await traceOrgPermissionCheck(userId, orgId, "knowledgeBase.editDrafts"))) {
+		return c.json(denied("edit articles"), 401);
+	}
+	if (!Number.isInteger(version)) return c.json({ success: false, error: "Invalid version" }, 400);
+	const check = await articlePlanCheck(orgId, articleId);
+	if (check) return c.json({ success: false, ...check.body }, check.status);
+
+	const draft = await restoreKbArticleVersion(orgId, articleId, version, userId || null);
+	if (!draft) return c.json({ success: false, error: "Version not found" }, 404);
+	broadcast(orgId, sseClientId, "UPDATE_KB_DRAFT", {
+		articleId,
+		content: draft.content,
+		revision: draft.revision,
+		updatedBy: draft.updatedBy,
+		updatedAt: draft.updatedAt,
+	});
+	await broadcastArticles(orgId, [articleId], sseClientId);
+	return c.json({ success: true, data: { content: draft.content, revision: draft.revision } });
+});
+
+// ─── Feedback (SAY-128) ──────────────────────────────────────────────────────
+
+/** Readers' votes and messages on one article, newest first. Members only. */
+apiRouteAdminKnowledgeBase.get("/article/:articleId/feedback", async (c) => {
+	const session = c.get("session");
+	const orgId = c.req.query("org_id") ?? "";
+	if (!orgId || !(await isOrganizationMember(orgId, session?.userId ?? ""))) {
+		return c.json(denied("view this knowledge base"), 401);
+	}
+	return c.json({ success: true, data: await listKbArticleFeedback(orgId, c.req.param("articleId")) });
+});
+
+/** Removes one vote and its message. */
+apiRouteAdminKnowledgeBase.delete("/feedback/delete", async (c) => {
+	const session = c.get("session");
+	const userId = session?.userId || "";
+	const { org_id: orgId, sseClientId, feedback_id: feedbackId } = await c.req.json();
+
+	if (!(await traceOrgPermissionCheck(userId, orgId, "moderation.manageVotes"))) {
+		return c.json(denied("remove feedback"), 401);
+	}
+	const articleId = await deleteKbArticleFeedback(orgId, feedbackId);
+	if (!articleId) return c.json({ success: false, error: "Feedback not found" }, 404);
+	broadcast(orgId, sseClientId, "UPDATE_KB_FEEDBACK", { articleId });
+	await broadcastArticles(orgId, [articleId], sseClientId);
+	return c.json({ success: true });
 });

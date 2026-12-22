@@ -175,7 +175,32 @@ export type KbAdminArticle = Omit<schema.kbArticleType, "publishedContent"> & {
 	draftUpdatedAt: Date | null;
 	/** Published, and the draft has been saved since. */
 	hasUnpublishedChanges: boolean;
+	/** Readers' "Was this helpful?" votes (SAY-128). */
+	votes: { up: number; down: number };
 };
+
+type KbVoteCounts = KbAdminArticle["votes"];
+
+/** Up and down vote counts per article, for the given articles or the whole organization. */
+async function getKbVoteCountsByArticle(orgId: string, articleIds?: string[]) {
+	const rows = await db
+		.select({
+			articleId: schema.kbArticleFeedback.articleId,
+			up: sql<number>`count(*) filter (where ${schema.kbArticleFeedback.direction} = 'up')::int`,
+			down: sql<number>`count(*) filter (where ${schema.kbArticleFeedback.direction} = 'down')::int`,
+		})
+		.from(schema.kbArticleFeedback)
+		.where(
+			and(
+				eq(schema.kbArticleFeedback.organizationId, orgId),
+				articleIds ? inArray(schema.kbArticleFeedback.articleId, articleIds) : undefined
+			)
+		)
+		.groupBy(schema.kbArticleFeedback.articleId);
+	return new Map<string, KbVoteCounts>(rows.map((r) => [r.articleId, { up: r.up, down: r.down }]));
+}
+
+const NO_VOTES: KbVoteCounts = { up: 0, down: 0 };
 
 const adminArticleQuery = {
 	columns: { publishedContent: false },
@@ -187,7 +212,8 @@ const adminArticleQuery = {
 } as const;
 
 function toAdminArticle(
-	row: NonNullable<Awaited<ReturnType<typeof db.query.kbArticle.findFirst<typeof adminArticleQuery>>>>
+	row: NonNullable<Awaited<ReturnType<typeof db.query.kbArticle.findFirst<typeof adminArticleQuery>>>>,
+	votes: Map<string, KbVoteCounts>
 ): KbAdminArticle {
 	const { tags, draft, author, ...article } = row;
 	const draftUpdatedAt = draft?.updatedAt ?? null;
@@ -197,6 +223,7 @@ function toAdminArticle(
 		author: author ?? null,
 		draftUpdatedAt,
 		hasUnpublishedChanges: !!(article.publishedAt && draftUpdatedAt && draftUpdatedAt > article.publishedAt),
+		votes: votes.get(article.id) ?? NO_VOTES,
 	};
 }
 
@@ -207,7 +234,8 @@ export async function listKbArticlesForAdmin(orgId: string): Promise<KbAdminArti
 		where: eq(schema.kbArticle.organizationId, orgId),
 		orderBy: [asc(schema.kbArticle.position), asc(schema.kbArticle.createdAt)],
 	});
-	return rows.map(toAdminArticle);
+	const votes = await getKbVoteCountsByArticle(orgId);
+	return rows.map((row) => toAdminArticle(row, votes));
 }
 
 /** One article in the admin list shape, or null. */
@@ -216,7 +244,8 @@ export async function getKbAdminArticle(orgId: string, articleId: string): Promi
 		...adminArticleQuery,
 		where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)),
 	});
-	return row ? toAdminArticle(row) : null;
+	if (!row) return null;
+	return toAdminArticle(row, await getKbVoteCountsByArticle(orgId, [articleId]));
 }
 
 /** Admin list rows for the given articles, in the order given (ids not in the organization are skipped). */
@@ -226,7 +255,8 @@ export async function getKbAdminArticles(orgId: string, articleIds: string[]): P
 		...adminArticleQuery,
 		where: and(eq(schema.kbArticle.organizationId, orgId), inArray(schema.kbArticle.id, articleIds)),
 	});
-	const byId = new Map(rows.map((r) => [r.id, toAdminArticle(r)]));
+	const votes = await getKbVoteCountsByArticle(orgId, articleIds);
+	const byId = new Map(rows.map((r) => [r.id, toAdminArticle(r, votes)]));
 	return articleIds.flatMap((id) => byId.get(id) ?? []);
 }
 
@@ -559,18 +589,27 @@ export async function discardKbArticleDraft(orgId: string, articleId: string, us
 	});
 }
 
-/** Publishes the current draft: copies it to the article and records a new version. */
-export async function publishKbArticle(orgId: string, articleId: string, userId: string | null) {
+/**
+ * Publishes the current draft: copies it to the article and records a new version. `expectedRevision` is the draft
+ * revision the publisher was looking at; if the draft has been saved since, nothing is published (`conflict`).
+ */
+export async function publishKbArticle(
+	orgId: string,
+	articleId: string,
+	userId: string | null,
+	expectedRevision: number
+): Promise<{ ok: true; article: schema.kbArticleType } | { ok: false; reason: "not_found" | "empty" | "conflict" }> {
 	return db.transaction(async (tx) => {
 		const [article] = await tx
 			.select()
 			.from(schema.kbArticle)
 			.where(and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)))
 			.for("update");
-		if (!article) return null;
+		if (!article) return { ok: false, reason: "not_found" };
 
 		const draft = await tx.query.kbArticleDraft.findFirst({ where: eq(schema.kbArticleDraft.articleId, articleId) });
-		if (!draft?.content) throw new Error("Cannot publish an empty draft");
+		if (!draft?.content) return { ok: false, reason: "empty" };
+		if (draft.revision !== expectedRevision) return { ok: false, reason: "conflict" };
 
 		const now = new Date();
 		const version = article.publishedVersion + 1;
@@ -594,7 +633,7 @@ export async function publishKbArticle(orgId: string, articleId: string, userId:
 			})
 			.where(eq(schema.kbArticle.id, articleId))
 			.returning();
-		return row ?? null;
+		return row ? { ok: true, article: row } : { ok: false, reason: "not_found" };
 	});
 }
 
@@ -608,11 +647,25 @@ export async function unpublishKbArticle(orgId: string, articleId: string) {
 	return row ?? null;
 }
 
+/** Published versions, newest first, without their content (see `getKbArticleVersion`). */
 export async function listKbArticleVersions(orgId: string, articleId: string) {
 	return db.query.kbArticleVersion.findMany({
 		where: and(eq(schema.kbArticleVersion.organizationId, orgId), eq(schema.kbArticleVersion.articleId, articleId)),
+		columns: { content: false },
 		orderBy: desc(schema.kbArticleVersion.version),
 	});
+}
+
+/** One published version, with its content. */
+export async function getKbArticleVersion(orgId: string, articleId: string, version: number) {
+	const row = await db.query.kbArticleVersion.findFirst({
+		where: and(
+			eq(schema.kbArticleVersion.organizationId, orgId),
+			eq(schema.kbArticleVersion.articleId, articleId),
+			eq(schema.kbArticleVersion.version, version)
+		),
+	});
+	return row ?? null;
 }
 
 /** Copies a published version's content into the draft. Nothing goes live until the draft is published again. */
@@ -824,12 +877,25 @@ export async function upsertKbArticleFeedback(input: {
 	return row;
 }
 
-/** Members only: never expose feedback publicly. */
+/** Members only: never expose feedback publicly. Never returns the anonymous hash. */
 export async function listKbArticleFeedback(orgId: string, articleId: string) {
 	return db.query.kbArticleFeedback.findMany({
 		where: and(eq(schema.kbArticleFeedback.organizationId, orgId), eq(schema.kbArticleFeedback.articleId, articleId)),
+		columns: { anonHash: false },
+		with: { user: { columns: { id: true, name: true, displayName: true, image: true } } },
 		orderBy: desc(schema.kbArticleFeedback.createdAt),
 	});
+}
+
+export type KbArticleFeedbackItem = Awaited<ReturnType<typeof listKbArticleFeedback>>[number];
+
+/** Removes one vote and its message (moderation). Returns the article it was on, or null if it wasn't found. */
+export async function deleteKbArticleFeedback(orgId: string, feedbackId: string) {
+	const [row] = await db
+		.delete(schema.kbArticleFeedback)
+		.where(and(eq(schema.kbArticleFeedback.organizationId, orgId), eq(schema.kbArticleFeedback.id, feedbackId)))
+		.returning({ articleId: schema.kbArticleFeedback.articleId });
+	return row?.articleId ?? null;
 }
 
 export async function getKbArticleVoteCounts(articleId: string) {
