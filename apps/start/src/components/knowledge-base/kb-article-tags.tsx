@@ -18,6 +18,8 @@ interface KbArticleTagsProps {
 	article: ArticleItem;
 	tags: schema.kbTagType[];
 	editable: boolean;
+	/** Class for the "No tags" trigger, e.g. the sidebar field style. */
+	triggerClassName?: string;
 	onChange: (tagIds: string[]) => void;
 	/** Set when the member can manage tags: typing a new name offers to create it. Returns the new tag's id. */
 	onCreate?: (name: string) => Promise<string | null>;
@@ -27,7 +29,14 @@ interface KbArticleTagsProps {
  * An article's knowledge base tags (SAY-121), shown and picked like a task's labels: chips with a remove button,
  * then a + that opens a searchable list. Only knowledge base tags are offered, never task labels.
  */
-export function KbArticleTags({ article, tags, editable, onChange, onCreate }: KbArticleTagsProps) {
+export function KbArticleTags({
+	article,
+	tags,
+	editable,
+	triggerClassName = "h-8 w-fit",
+	onChange,
+	onCreate,
+}: KbArticleTagsProps) {
 	const [search, setSearch] = useState("");
 	const current = article.tags.map((tag) => tag.id);
 	const trimmed = search.trim();
@@ -75,7 +84,7 @@ export function KbArticleTags({ article, tags, editable, onChange, onCreate }: K
 	if (article.tags.length === 0) {
 		return (
 			<ComboBox values={current} onValuesChange={onChange}>
-				<ComboBoxTrigger disabled={!editable} className="h-8 w-fit">
+				<ComboBoxTrigger disabled={!editable} className={triggerClassName}>
 					<div className="flex items-center gap-2 text-muted-foreground">
 						<IconTag className="h-4 w-4 opacity-60" />
 						<span>No tags</span>

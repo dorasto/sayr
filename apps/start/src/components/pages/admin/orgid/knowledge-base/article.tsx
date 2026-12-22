@@ -2,22 +2,35 @@ import { Alert, AlertDescription, AlertTitle } from "@repo/ui/components/alert";
 import { Avatar, AvatarFallback, AvatarImage } from "@repo/ui/components/avatar";
 import { Button } from "@repo/ui/components/button";
 import { Input } from "@repo/ui/components/input";
-import { Label } from "@repo/ui/components/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@repo/ui/components/select";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@repo/ui/components/input-group";
+import { Popover, PopoverContent, PopoverTrigger } from "@repo/ui/components/popover";
+import {
+	ComboBox,
+	ComboBoxContent,
+	ComboBoxEmpty,
+	ComboBoxGroup,
+	ComboBoxItem,
+	ComboBoxList,
+	ComboBoxSearch,
+	ComboBoxTrigger,
+	ComboBoxValue,
+} from "@repo/ui/components/tomui/combo-box-unified";
 import { useStateManagement } from "@repo/ui/hooks/useStateManagement.ts";
 import { cn } from "@repo/ui/lib/utils";
 import { ensureCdnUrl, formatDateCompact, getInitials } from "@repo/util";
 import {
 	IconAlertTriangle,
 	IconBook,
+	IconClock,
+	IconFolder,
 	IconLayoutSidebarRight,
 	IconLayoutSidebarRightFilled,
+	IconLink,
 	IconTrash,
 	IconUsers,
 } from "@tabler/icons-react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { VISIBILITY_CONFIG } from "@/components/board/config/field-config";
+import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/generic/PageHeader";
 import { Page } from "@/components/generic/page";
 import { usePage, usePanel } from "@/components/generic/use-page";
@@ -27,7 +40,6 @@ import {
 	getArticleStatus,
 	getArticleUpdatedAt,
 	isArticleLive,
-	type KbVisibility,
 } from "@/components/knowledge-base/board/article-board-model";
 import { ARTICLE_STATUS_CONFIG } from "@/components/knowledge-base/board/article-board-row";
 import { KbArticleTags } from "@/components/knowledge-base/kb-article-tags";
@@ -37,18 +49,10 @@ import { type KbDraftStatus, useKbArticleDraft } from "@/components/knowledge-ba
 import { useKbTagActions } from "@/components/knowledge-base/use-kb-tag-actions";
 import { useKnowledgeBaseLiveUpdates } from "@/components/knowledge-base/use-knowledge-base";
 import Editor from "@/components/prosekit/editor";
+import { getVisibilityOptions } from "@/components/tasks/actions";
 import { useLayoutOrganization } from "@/contexts/ContextOrg";
 import type { MentionContext } from "@/hooks/useMentionUsers";
 import { sidebarActions } from "@/lib/sidebar/sidebar-store";
-
-function DetailRow({ label, children }: { label: string; children: ReactNode }) {
-	return (
-		<div className="grid grid-cols-[8rem_1fr] items-center gap-3 min-h-8">
-			<Label className="text-xs text-muted-foreground">{label}</Label>
-			<div className="min-w-0 text-sm">{children}</div>
-		</div>
-	);
-}
 
 /**
  * A text field that saves on blur or Enter, and resets if the save fails. An empty value resets too, unless
@@ -58,7 +62,6 @@ function InlineText({
 	value,
 	disabled,
 	maxLength,
-	mono,
 	allowEmpty,
 	placeholder,
 	autoFocus,
@@ -69,7 +72,6 @@ function InlineText({
 	value: string;
 	disabled: boolean;
 	maxLength: number;
-	mono?: boolean;
 	allowEmpty?: boolean;
 	placeholder?: string;
 	autoFocus?: boolean;
@@ -95,7 +97,7 @@ function InlineText({
 			maxLength={maxLength}
 			placeholder={placeholder}
 			autoFocus={autoFocus}
-			className={cn("h-8", mono && "font-mono text-xs", className)}
+			className={cn("h-8", className)}
 			onChange={(event) => setDraft(event.target.value)}
 			onBlur={() => void commit()}
 			onKeyDown={(event) => {
@@ -124,7 +126,69 @@ function useArticleEditable(article: ArticleItem | null) {
 	};
 }
 
-/** The right panel: slug, collection, visibility, status, tags, author. Reads the article from context. */
+/** Trigger style for the panel's fields, the same as the task and release panels' sidebar fields. */
+const FIELD_TRIGGER = "bg-transparent p-1 h-auto w-fit";
+const FIELD_ROW = "flex h-[26px] w-fit items-center gap-2 p-1 text-xs";
+
+/** Edits the slug in a popover, like the collection popover. */
+function SlugField({ article, editable }: { article: ArticleItem; editable: boolean }) {
+	const { actions } = useKnowledgeBaseContext();
+	const [open, setOpen] = useState(false);
+	const [slug, setSlug] = useState(article.slug);
+	const [saving, setSaving] = useState(false);
+	useEffect(() => {
+		if (open) setSlug(article.slug);
+	}, [open, article.slug]);
+	const next = slug.trim();
+	const submit = async () => {
+		if (!next || next === article.slug) return setOpen(false);
+		setSaving(true);
+		const ok = await actions.updateArticle(article.id, { slug: next });
+		setSaving(false);
+		if (ok) setOpen(false);
+	};
+	const label = (
+		<>
+			<IconLink className="h-4 w-4 text-muted-foreground" />
+			<span className="truncate font-mono">{article.slug}</span>
+		</>
+	);
+	if (!editable) return <span className={FIELD_ROW}>{label}</span>;
+	return (
+		<Popover open={open} onOpenChange={setOpen}>
+			<PopoverTrigger
+				render={<Button variant="primary" className={cn("justify-start text-xs shadow-none", FIELD_TRIGGER)} />}
+			>
+				{label}
+			</PopoverTrigger>
+			<PopoverContent className="w-72 p-2" align="start">
+				<InputGroup>
+					<InputGroupInput
+						value={slug}
+						maxLength={200}
+						placeholder="article-slug"
+						className="font-mono text-xs"
+						autoFocus
+						onChange={(event) => setSlug(event.target.value)}
+						onKeyDown={(event) => {
+							if (event.key === "Enter") void submit();
+						}}
+					/>
+					<InputGroupAddon align="inline-end">
+						<InputGroupButton variant="secondary" disabled={!next || saving} onClick={() => void submit()}>
+							{saving ? "Saving..." : "Save"}
+						</InputGroupButton>
+					</InputGroupAddon>
+				</InputGroup>
+			</PopoverContent>
+		</Popover>
+	);
+}
+
+/**
+ * The right panel: status, visibility, collection, slug, tags, author and last update, as a stack of sidebar fields
+ * like the task and release panels (icon and value, no label column). Reads the article from context.
+ */
 function ArticleDetailsPanel({ articleId }: { articleId: string }) {
 	const { organization, collections, tags, items, access, actions } = useKnowledgeBaseContext();
 	const tagActions = useKbTagActions(organization.id);
@@ -132,118 +196,131 @@ function ArticleDetailsPanel({ articleId }: { articleId: string }) {
 	const { editable } = useArticleEditable(article);
 	if (!article) return null;
 
-	const status = getArticleStatus(article);
-	const statusConfig = ARTICLE_STATUS_CONFIG[status];
+	const statusConfig = ARTICLE_STATUS_CONFIG[getArticleStatus(article)];
 	const updatedAt = getArticleUpdatedAt(article);
-	const live = isArticleLive(article);
-
-	const setVisibility = (next: KbVisibility) => {
-		if (next !== article.visible) void actions.updateArticle(article.id, { visible: next });
-	};
-	const privateCheck = access.check({
+	const visibility = getVisibilityOptions().find((option) => option.id === article.visible);
+	const collection = collections.find((c) => c.id === article.collectionId);
+	const privateBlocked = !access.check({
 		type: "editArticle",
 		visibility: article.visible,
 		collectionVisibility: article.collection?.visible ?? "public",
 		nextVisibility: "private",
-	});
+	}).allowed;
 
 	return (
 		<div className="flex flex-col gap-2">
-			<DetailRow label="Slug">
-				<InlineText
-					value={article.slug}
-					maxLength={200}
-					mono
-					disabled={!editable}
-					onSave={(slug) => actions.updateArticle(article.id, { slug })}
-				/>
-			</DetailRow>
-			<DetailRow label="Collection">
-				<Select
-					value={article.collectionId}
-					disabled={!editable}
-					onValueChange={(value) => {
-						const collectionId = String(value);
-						if (collectionId !== article.collectionId) void actions.updateArticle(article.id, { collectionId });
-					}}
-				>
-					<SelectTrigger className="h-8 text-xs">
-						<SelectValue>
-							{(value: string) => collections.find((c) => c.id === value)?.name ?? "Collection"}
-						</SelectValue>
-					</SelectTrigger>
-					<SelectContent>
-						{collections.map((c) => (
-							<SelectItem key={c.id} value={c.id} className="text-xs">
-								{c.name}
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
-			</DetailRow>
-			<DetailRow label="Visibility">
-				<div className="flex gap-2">
-					{(["public", "private"] as const).map((option) => (
-						<Button
-							key={option}
-							type="button"
-							size="sm"
-							variant={article.visible === option ? "secondary" : "outline"}
-							className="gap-1.5"
-							disabled={
-								!editable ||
-								!access.canPublish ||
-								(option === "private" && article.visible !== "private" && !privateCheck.allowed)
-							}
-							onClick={() => setVisibility(option)}
-						>
-							{VISIBILITY_CONFIG[option].icon("size-3.5")}
-							{VISIBILITY_CONFIG[option].label}
-						</Button>
-					))}
-				</div>
-			</DetailRow>
-			<DetailRow label="Status">
-				<span className="flex items-center gap-2">
-					{statusConfig.icon("size-3.5")}
-					{statusConfig.label}
-					{article.hasUnpublishedChanges && <span className="text-muted-foreground">· Unpublished changes</span>}
-					<span className="text-muted-foreground">
-						{live ? "· On your public knowledge base" : "· Not public"}
-					</span>
-				</span>
-			</DetailRow>
-			<DetailRow label="Tags">
-				<KbArticleTags
-					article={article}
-					tags={tags}
-					editable={editable}
-					onChange={(tagIds) => void actions.setArticleTags(article.id, tagIds)}
-					onCreate={
-						access.canManageTags
-							? async (name) =>
-									(await tagActions.createTag({ name, color: "#cccccc", visible: "public" }))?.id ?? null
-							: undefined
-					}
-				/>
-			</DetailRow>
-			<DetailRow label="Author">
-				{article.author ? (
-					<span className="flex items-center gap-2">
-						<Avatar className="size-4">
-							<AvatarImage src={article.author.image ?? undefined} alt={article.author.name} />
-							<AvatarFallback className="text-[8px]">{getInitials(article.author.name)}</AvatarFallback>
-						</Avatar>
-						{article.author.displayName || article.author.name}
-					</span>
-				) : (
-					<span className="text-muted-foreground">Unknown</span>
+			<span className={FIELD_ROW}>
+				{statusConfig.icon("h-4 w-4")}
+				{statusConfig.label}
+				{article.hasUnpublishedChanges && <span className="text-muted-foreground">Unpublished changes</span>}
+				{article.publishedAt && !isArticleLive(article) && (
+					<span className="text-muted-foreground">Not public</span>
 				)}
-			</DetailRow>
+			</span>
+
+			<ComboBox
+				value={article.visible}
+				onValueChange={(value) => {
+					if ((value === "public" || value === "private") && value !== article.visible) {
+						void actions.updateArticle(article.id, { visible: value });
+					}
+				}}
+			>
+				<ComboBoxTrigger disabled={!editable || !access.canPublish} className={FIELD_TRIGGER}>
+					<ComboBoxValue placeholder="Visibility">
+						<div className="flex items-center gap-2">
+							{visibility?.icon}
+							<span className="truncate">{visibility?.label}</span>
+						</div>
+					</ComboBoxValue>
+				</ComboBoxTrigger>
+				<ComboBoxContent>
+					<ComboBoxSearch icon placeholder="Change visibility..." />
+					<ComboBoxList>
+						<ComboBoxEmpty>Not found</ComboBoxEmpty>
+						<ComboBoxGroup>
+							{getVisibilityOptions().map((option) => (
+								<ComboBoxItem
+									key={option.id}
+									value={option.id}
+									disabled={option.id === "private" && article.visible !== "private" && privateBlocked}
+								>
+									{option.icon}
+									<div className="ml-2 flex flex-col">
+										<span>{option.label}</span>
+										{option.description && (
+											<span className="text-xs text-muted-foreground">{option.description}</span>
+										)}
+									</div>
+								</ComboBoxItem>
+							))}
+						</ComboBoxGroup>
+					</ComboBoxList>
+				</ComboBoxContent>
+			</ComboBox>
+
+			<ComboBox
+				value={article.collectionId}
+				onValueChange={(value) => {
+					if (value && value !== article.collectionId)
+						void actions.updateArticle(article.id, { collectionId: value });
+				}}
+			>
+				<ComboBoxTrigger disabled={!editable} className={FIELD_TRIGGER}>
+					<ComboBoxValue placeholder="Collection">
+						<div className="flex items-center gap-2">
+							<IconFolder className="h-4 w-4 text-muted-foreground" />
+							<span className="truncate">{collection?.name ?? "Collection"}</span>
+						</div>
+					</ComboBoxValue>
+				</ComboBoxTrigger>
+				<ComboBoxContent>
+					<ComboBoxSearch icon placeholder="Move to collection..." />
+					<ComboBoxList>
+						<ComboBoxEmpty>Not found</ComboBoxEmpty>
+						<ComboBoxGroup>
+							{collections.map((c) => (
+								<ComboBoxItem key={c.id} value={c.id} searchValue={c.name}>
+									<IconFolder className="h-4 w-4 text-muted-foreground" />
+									<span className="ml-2">{c.name}</span>
+								</ComboBoxItem>
+							))}
+						</ComboBoxGroup>
+					</ComboBoxList>
+				</ComboBoxContent>
+			</ComboBox>
+
+			<SlugField article={article} editable={editable} />
+
+			<KbArticleTags
+				article={article}
+				tags={tags}
+				editable={editable}
+				triggerClassName={FIELD_TRIGGER}
+				onChange={(tagIds) => void actions.setArticleTags(article.id, tagIds)}
+				onCreate={
+					access.canManageTags
+						? async (name) =>
+								(await tagActions.createTag({ name, color: "#cccccc", visible: "public" }))?.id ?? null
+						: undefined
+				}
+			/>
+
+			{article.author && (
+				<span className={FIELD_ROW}>
+					<Avatar className="h-4 w-4">
+						<AvatarImage src={article.author.image ?? undefined} alt={article.author.name} />
+						<AvatarFallback className="text-[8px]">{getInitials(article.author.name)}</AvatarFallback>
+					</Avatar>
+					{article.author.displayName || article.author.name}
+				</span>
+			)}
+
 			{updatedAt && (
-				<DetailRow label="Updated">
+				<span className={cn(FIELD_ROW, "text-muted-foreground")}>
+					<IconClock className="h-4 w-4" />
 					<time className="tabular-nums">{formatDateCompact(updatedAt)}</time>
-				</DetailRow>
+				</span>
 			)}
 		</div>
 	);
