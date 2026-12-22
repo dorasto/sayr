@@ -285,6 +285,16 @@ export type ServerEventMessage =
 			type: "UPDATE_KB_TAGS";
 			data: schema.kbTagType[];
 	  })
+	// An article's reader feedback changed (SAY-128); open feedback views refetch.
+	| (BaseMessage & {
+			type: "UPDATE_KB_FEEDBACK";
+			data: { articleId: string };
+	  })
+	// Public channel: a live article was published, updated or taken down (SAY-123); readers refetch it.
+	| (BaseMessage & {
+			type: "UPDATE_KB_PUBLIC_ARTICLE";
+			data: { articleId: string };
+	  })
 	// Someone saved or discarded an article's shared draft (SAY-122).
 	| (BaseMessage & {
 			type: "UPDATE_KB_DRAFT";

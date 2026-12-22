@@ -1,6 +1,14 @@
+import type { KbAdminArticle } from "@repo/database";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/components/alert";
 import { Avatar, AvatarFallback, AvatarImage } from "@repo/ui/components/avatar";
 import { Button } from "@repo/ui/components/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@repo/ui/components/dropdown-menu";
+import { headlessToast } from "@repo/ui/components/headless-toast";
 import { Input } from "@repo/ui/components/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@repo/ui/components/input-group";
 import { Popover, PopoverContent, PopoverTrigger } from "@repo/ui/components/popover";
@@ -15,43 +23,71 @@ import {
 	ComboBoxTrigger,
 	ComboBoxValue,
 } from "@repo/ui/components/tomui/combo-box-unified";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@repo/ui/components/tooltip";
 import { useStateManagement } from "@repo/ui/hooks/useStateManagement.ts";
 import { cn } from "@repo/ui/lib/utils";
-import { ensureCdnUrl, formatDateCompact, getInitials } from "@repo/util";
+import { ensureCdnUrl, formatDateCompact, formatDateTime } from "@repo/util";
 import {
 	IconAlertTriangle,
+	IconArrowBackUp,
+	IconArrowsDiff,
 	IconBook,
-	IconClock,
+	IconDots,
+	IconEyeOff,
 	IconFolder,
 	IconLayoutSidebarRight,
 	IconLayoutSidebarRightFilled,
 	IconLink,
+	IconRocket,
 	IconTrash,
 	IconUsers,
 } from "@tabler/icons-react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/generic/PageHeader";
 import { Page } from "@/components/generic/page";
 import { usePage, usePanel } from "@/components/generic/use-page";
 import { SubWrapper } from "@/components/generic/wrapper";
+import { ArticleFeedbackPanel } from "@/components/knowledge-base/article-feedback-panel";
+import { ArticleHistoryPanel } from "@/components/knowledge-base/article-history-panel";
+import { ArticleVersionView } from "@/components/knowledge-base/article-version-view";
+import { ArticleViewProvider, useArticleView } from "@/components/knowledge-base/article-view";
 import {
 	type ArticleItem,
 	getArticleStatus,
 	getArticleUpdatedAt,
 	isArticleLive,
+	upsertArticles,
 } from "@/components/knowledge-base/board/article-board-model";
 import { ARTICLE_STATUS_CONFIG } from "@/components/knowledge-base/board/article-board-row";
+import { KbActorLabel } from "@/components/knowledge-base/kb-activity-item";
 import { KbArticleTags } from "@/components/knowledge-base/kb-article-tags";
 import { useKnowledgeBaseContext } from "@/components/knowledge-base/knowledge-base-context";
-import { DeleteArticleDialog, DiscardDraftDialog } from "@/components/knowledge-base/knowledge-base-dialogs";
-import { type KbDraftStatus, useKbArticleDraft } from "@/components/knowledge-base/use-kb-article-draft";
+import {
+	DeleteArticleDialog,
+	DiscardDraftPopover,
+	UnpublishArticlePopover,
+} from "@/components/knowledge-base/knowledge-base-dialogs";
+import {
+	type KbDraftStatus,
+	useKbArticleDraft,
+	useKbDraftQuery,
+} from "@/components/knowledge-base/use-kb-article-draft";
 import { useKbTagActions } from "@/components/knowledge-base/use-kb-tag-actions";
-import { useKnowledgeBaseLiveUpdates } from "@/components/knowledge-base/use-knowledge-base";
+import {
+	useKnowledgeBase,
+	useKnowledgeBaseLiveUpdates,
+	useSseClientId,
+} from "@/components/knowledge-base/use-knowledge-base";
 import Editor from "@/components/prosekit/editor";
 import { getVisibilityOptions } from "@/components/tasks/actions";
 import { useLayoutOrganization } from "@/contexts/ContextOrg";
 import type { MentionContext } from "@/hooks/useMentionUsers";
+import {
+	publishKbArticleAction,
+	restoreKbArticleVersionAction,
+	unpublishKbArticleAction,
+} from "@/lib/fetches/knowledge-base";
 import { sidebarActions } from "@/lib/sidebar/sidebar-store";
 
 /**
@@ -185,6 +221,19 @@ function SlugField({ article, editable }: { article: ArticleItem; editable: bool
 	);
 }
 
+/** A muted "who and when" row; the full date and time on hover. */
+function MetaRow({ date, children }: { date: Date | string | null; children: ReactNode }) {
+	if (!date) return <span className={cn(FIELD_ROW, "gap-1 text-muted-foreground")}>{children}</span>;
+	return (
+		<Tooltip>
+			<TooltipTrigger render={<span className={cn(FIELD_ROW, "gap-1 text-muted-foreground")} />}>
+				{children}
+			</TooltipTrigger>
+			<TooltipContent side="left">{formatDateTime(date)}</TooltipContent>
+		</Tooltip>
+	);
+}
+
 /**
  * The right panel: status, visibility, collection, slug, tags, author and last update, as a stack of sidebar fields
  * like the task and release panels (icon and value, no label column). Reads the article from context.
@@ -194,10 +243,17 @@ function ArticleDetailsPanel({ articleId }: { articleId: string }) {
 	const tagActions = useKbTagActions(organization.id);
 	const article = items.find((item) => item.id === articleId) ?? null;
 	const { editable } = useArticleEditable(article);
+	const draftQuery = useKbDraftQuery(organization.id, articleId);
 	if (!article) return null;
 
 	const statusConfig = ARTICLE_STATUS_CONFIG[getArticleStatus(article)];
 	const updatedAt = getArticleUpdatedAt(article);
+	const memberUser = (id: string | null | undefined) =>
+		id ? (organization.members.find((member) => member.user?.id === id)?.user ?? null) : null;
+	// The draft's last editor, when the draft is what changed last (otherwise it was a detail edit).
+	const draftIsLatest = !!article.draftUpdatedAt && updatedAt === article.draftUpdatedAt;
+	const editedBy = draftIsLatest ? memberUser(draftQuery.data?.updatedBy) : null;
+	const publishedBy = memberUser(article.publishedBy);
 	const visibility = getVisibilityOptions().find((option) => option.id === article.visible);
 	const collection = collections.find((c) => c.id === article.collectionId);
 	const privateBlocked = !access.check({
@@ -306,22 +362,33 @@ function ArticleDetailsPanel({ articleId }: { articleId: string }) {
 				}
 			/>
 
-			{article.author && (
-				<span className={FIELD_ROW}>
-					<Avatar className="h-4 w-4">
-						<AvatarImage src={article.author.image ?? undefined} alt={article.author.name} />
-						<AvatarFallback className="text-[8px]">{getInitials(article.author.name)}</AvatarFallback>
-					</Avatar>
-					{article.author.displayName || article.author.name}
-				</span>
-			)}
-
-			{updatedAt && (
-				<span className={cn(FIELD_ROW, "text-muted-foreground")}>
-					<IconClock className="h-4 w-4" />
-					<time className="tabular-nums">{formatDateCompact(updatedAt)}</time>
-				</span>
-			)}
+			<div className="flex flex-col gap-2 border-t pt-2">
+				<MetaRow date={article.createdAt}>
+					Written by <KbActorLabel actor={article.author} />
+				</MetaRow>
+				{updatedAt && (
+					<MetaRow date={updatedAt}>
+						Edited {formatDateCompact(updatedAt)}
+						{editedBy && (
+							<>
+								{" "}
+								by <KbActorLabel actor={editedBy} />
+							</>
+						)}
+					</MetaRow>
+				)}
+				{article.publishedAt && (
+					<MetaRow date={article.publishedAt}>
+						Published {formatDateCompact(article.publishedAt)}
+						{publishedBy && (
+							<>
+								{" "}
+								by <KbActorLabel actor={publishedBy} />
+							</>
+						)}
+					</MetaRow>
+				)}
+			</div>
 		</div>
 	);
 }
@@ -388,24 +455,19 @@ const STATUS_TEXT: Record<KbDraftStatus, string> = {
 
 const ARTICLE_PANEL_ID = "kb-article-panel";
 
+/** Header buttons, matching the other page headers. `active` gets the accent fill, like the panel toggle. */
+const HEADER_BUTTON = "w-fit gap-1 text-xs p-1 h-auto rounded-lg";
+
 /**
- * One knowledge base article in the admin: the title and the shared draft editor (SAY-122) in the main area, its
- * details in the right panel. Must be inside KnowledgeBaseProvider.
+ * One knowledge base article in the admin: the title and the shared draft editor (SAY-122) in the main area, or the
+ * published article, a version or a comparison (SAY-123, SAY-124). The right panel has Details, History and Feedback
+ * tabs. Must be inside KnowledgeBaseProvider.
  */
 export default function KnowledgeBaseArticlePage({ articleId }: { articleId: string }) {
 	useKnowledgeBaseLiveUpdates();
-	const { organization, items, isLoading, access, actions } = useKnowledgeBaseContext();
-	const { categories } = useLayoutOrganization();
-	const navigate = useNavigate();
-	const [deleteOpen, setDeleteOpen] = useState(false);
-	const [discardOpen, setDiscardOpen] = useState(false);
+	const { organization, items } = useKnowledgeBaseContext();
 	const article = items.find((item) => item.id === articleId) ?? null;
-	const { editable, readOnlyReason } = useArticleEditable(article);
-	const titleDraft = useRef("");
-	const { setValue: setMentionContext } = useStateManagement<MentionContext | null>("mentionContext", null);
-	const { setPanelContent, closePanel } = usePage();
-	const panel = usePanel(ARTICLE_PANEL_ID);
-
+	const { editable } = useArticleEditable(article);
 	const isPrivate = article?.visible === "private" || article?.collection?.visible === "private";
 	const draft = useKbArticleDraft({
 		orgId: organization.id,
@@ -414,6 +476,59 @@ export default function KnowledgeBaseArticlePage({ articleId }: { articleId: str
 		// Until the article loads, assume private so nothing is uploaded as a public file by mistake.
 		mediaVisibility: !article || isPrivate ? "internal" : "public",
 	});
+	const { replaceWith } = draft;
+	const sseClientId = useSseClientId();
+
+	const restoreVersion = useCallback(
+		async (version: number) => {
+			const result = await restoreKbArticleVersionAction(organization.id, articleId, version, sseClientId);
+			if (!result.success || !result.data) {
+				headlessToast.error({ title: "Couldn't restore", description: result.error ?? "Try again." });
+				return false;
+			}
+			replaceWith(result.data);
+			return true;
+		},
+		[organization.id, articleId, sseClientId, replaceWith]
+	);
+
+	return (
+		<ArticleViewProvider
+			articleId={articleId}
+			actions={{
+				restoreVersion: editable ? restoreVersion : null,
+				hasUnpublishedEdits: !!article?.hasUnpublishedChanges || draft.status === "unsaved",
+			}}
+		>
+			<ArticlePage articleId={articleId} article={article} draft={draft} />
+		</ArticleViewProvider>
+	);
+}
+
+function ArticlePage({
+	articleId,
+	article,
+	draft,
+}: {
+	articleId: string;
+	article: ArticleItem | null;
+	draft: ReturnType<typeof useKbArticleDraft>;
+}) {
+	const { organization, isLoading, access, actions } = useKnowledgeBaseContext();
+	const { setArticles } = useKnowledgeBase();
+	const { categories } = useLayoutOrganization();
+	const { view, setView } = useArticleView();
+	const navigate = useNavigate();
+	const sseClientId = useSseClientId();
+	const [deleteOpen, setDeleteOpen] = useState(false);
+	const [confirm, setConfirm] = useState<"discard" | "unpublish" | null>(null);
+	const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+	const [publishing, setPublishing] = useState(false);
+	const { editable, readOnlyReason } = useArticleEditable(article);
+	const titleDraft = useRef("");
+	const { setValue: setMentionContext } = useStateManagement<MentionContext | null>("mentionContext", null);
+	const { closePanel } = usePage();
+	const panel = usePanel(ARTICLE_PANEL_ID);
 	useDiscardBlankArticleOnLeave(article, titleDraft, draft.hasContent);
 
 	// So the editor's @-mentions can list the org's members.
@@ -421,46 +536,178 @@ export default function KnowledgeBaseArticlePage({ articleId }: { articleId: str
 		setMentionContext({ orgId: organization.id, orgShortId: organization.shortId });
 	}, [organization.id, organization.shortId, setMentionContext]);
 
+	// Someone published or unpublished: reload the published content (the editor is left alone).
+	const publishedKey = `${article?.publishedVersion}-${article?.publishedAt}`;
+	const { refresh } = draft;
 	useEffect(() => {
-		if (!panel.isRegistered) return;
-		setPanelContent(ARTICLE_PANEL_ID, <ArticleDetailsPanel articleId={articleId} />);
-	}, [panel.isRegistered, setPanelContent, articleId]);
+		if (publishedKey) void refresh();
+	}, [publishedKey, refresh]);
+	// Nothing published any more: the Published view has nothing to show.
+	useEffect(() => {
+		if (!article?.publishedAt && view.kind === "published") setView({ kind: "draft" });
+	}, [article?.publishedAt, view.kind, setView]);
+
+	// Memoized: `Page` re-applies the panel config whenever this object changes, and this page re-renders on panel
+	// state changes, so an inline literal would loop.
+	const panels = useMemo(
+		() => ({
+			right: {
+				id: ARTICLE_PANEL_ID,
+				defaultOpen: true,
+				tabs: [
+					{ id: "details", label: "Details", content: <ArticleDetailsPanel articleId={articleId} /> },
+					{ id: "history", label: "History", content: <ArticleHistoryPanel articleId={articleId} /> },
+					{ id: "feedback", label: "Feedback", content: <ArticleFeedbackPanel articleId={articleId} /> },
+				],
+			},
+		}),
+		[articleId]
+	);
+
+	const upsertArticle = (row: KbAdminArticle) => setArticles((prev) => upsertArticles(prev, [row]));
+
+	const publish = async () => {
+		if (!article) return;
+		setPublishing(true);
+		const revision = await draft.settle();
+		if (revision === null) {
+			setPublishing(false);
+			headlessToast.error({ title: "Not published", description: "Save the draft first." });
+			return;
+		}
+		const result = await publishKbArticleAction(organization.id, article.id, revision, sseClientId);
+		setPublishing(false);
+		if (!result.success || !result.data) {
+			headlessToast.error({ title: "Not published", description: result.error ?? "Try again." });
+			if (result.reason === "conflict") void draft.refresh();
+			return;
+		}
+		upsertArticle(result.data);
+		void draft.refresh();
+		headlessToast({ title: "Published", description: article.title || "Untitled" });
+	};
+
+	const unpublish = async () => {
+		if (!article) return false;
+		const result = await unpublishKbArticleAction(organization.id, article.id, sseClientId);
+		if (!result.success || !result.data) {
+			headlessToast.error({ title: "Couldn't unpublish", description: result.error ?? "Try again." });
+			return false;
+		}
+		upsertArticle(result.data);
+		return true;
+	};
 
 	const conflictAuthor = draft.conflict?.updatedBy
 		? organization.members.find((member) => member.user?.id === draft.conflict?.updatedBy)?.user
 		: null;
 	const statusText = draft.status === "error" && draft.error ? draft.error : STATUS_TEXT[draft.status];
-	const canDiscard =
-		editable && !!draft.draft?.publishedContent && !!article?.publishedAt && article.hasUnpublishedChanges;
+	const isPublished = !!article?.publishedAt;
+	const canDiscard = editable && isPublished && !!draft.draft?.publishedContent && !!article?.hasUnpublishedChanges;
+	const canPublish = !!article && editable && access.canPublish;
+	const hasMenu = canDiscard || (isPublished && access.canPublish) || access.canDeleteArticles;
+	const needsPublish = !isPublished || !!article?.hasUnpublishedChanges || draft.status === "unsaved";
 
 	const header = (
 		<PageHeader.Identity
 			actions={
-				<div className="flex items-center gap-2">
-					{article && editable && statusText && (
-						<span className="text-xs text-muted-foreground">{statusText}</span>
+				<div className="flex items-center gap-1">
+					{article && editable && view.kind === "draft" && statusText && (
+						<span className="px-1 text-xs text-muted-foreground">{statusText}</span>
 					)}
-					{canDiscard && (
+					{article && isPublished && (
+						<div className="flex items-center gap-0.5">
+							{(["draft", "published"] as const).map((kind) => (
+								<Button
+									key={kind}
+									variant="primary"
+									size="sm"
+									className={cn(HEADER_BUTTON, view.kind === kind ? "bg-accent" : "bg-transparent")}
+									onClick={() => setView({ kind })}
+								>
+									{kind === "draft" ? "Draft" : "Published"}
+								</Button>
+							))}
+						</div>
+					)}
+					{article && isPublished && (
 						<Button
-							variant="ghost"
+							variant="primary"
 							size="sm"
-							className="h-6 text-xs text-muted-foreground"
-							onClick={() => setDiscardOpen(true)}
+							className={cn(HEADER_BUTTON, view.kind === "compare" ? "bg-accent" : "bg-transparent")}
+							onClick={() =>
+								setView(
+									view.kind === "compare"
+										? { kind: "draft" }
+										: { kind: "compare", from: "published", to: "draft" }
+								)
+							}
 						>
-							Discard changes
+							<IconArrowsDiff className="size-3.5" />
+							Compare
 						</Button>
 					)}
-					{article && access.canDeleteArticles && (
+					{canPublish && (
 						<Button
-							variant="ghost"
+							variant="primary"
 							size="sm"
-							className="h-6 gap-1 text-xs text-muted-foreground"
-							onClick={() => setDeleteOpen(true)}
+							className={cn(HEADER_BUTTON, "bg-transparent")}
+							disabled={publishing || !needsPublish || draft.status === "conflict"}
+							onClick={() => void publish()}
 						>
-							<IconTrash className="size-3.5" />
-							Delete
+							<IconRocket className="size-3.5" />
+							{publishing ? "Publishing..." : isPublished ? "Publish changes" : "Publish"}
 						</Button>
 					)}
+					{article && hasMenu && (
+						<DropdownMenu>
+							<DropdownMenuTrigger
+								render={
+									<Button
+										ref={setMenuAnchor}
+										variant="primary"
+										size="sm"
+										aria-label="More actions"
+										className={cn(HEADER_BUTTON, "bg-transparent")}
+									>
+										<IconDots className="size-3.5" />
+									</Button>
+								}
+							/>
+							<DropdownMenuContent align="end">
+								{canDiscard && (
+									<DropdownMenuItem onClick={() => setConfirm("discard")}>
+										<IconArrowBackUp className="size-4" />
+										Discard changes
+									</DropdownMenuItem>
+								)}
+								{isPublished && access.canPublish && (
+									<DropdownMenuItem onClick={() => setConfirm("unpublish")}>
+										<IconEyeOff className="size-4" />
+										Unpublish
+									</DropdownMenuItem>
+								)}
+								{access.canDeleteArticles && (
+									<DropdownMenuItem onClick={() => setDeleteOpen(true)}>
+										<IconTrash className="size-4" />
+										Delete
+									</DropdownMenuItem>
+								)}
+							</DropdownMenuContent>
+						</DropdownMenu>
+					)}
+					<DiscardDraftPopover
+						open={confirm === "discard"}
+						onOpenChange={(open) => setConfirm(open ? "discard" : null)}
+						anchor={menuAnchor}
+						onConfirm={draft.discard}
+					/>
+					<UnpublishArticlePopover
+						open={confirm === "unpublish"}
+						onOpenChange={(open) => setConfirm(open ? "unpublish" : null)}
+						anchor={menuAnchor}
+						onConfirm={unpublish}
+					/>
 					<Button
 						variant="primary"
 						className={cn("gap-2 h-6 w-fit bg-accent border-transparent p-1", !panel.isOpen && "bg-transparent")}
@@ -507,11 +754,7 @@ export default function KnowledgeBaseArticlePage({ articleId }: { articleId: str
 	);
 
 	return (
-		<Page
-			header={header}
-			className="h-full"
-			panels={{ right: { id: ARTICLE_PANEL_ID, header: { title: "Details" }, defaultOpen: true } }}
-		>
+		<Page header={header} className="h-full" panels={panels}>
 			<div className="h-full overflow-y-auto">
 				{article ? (
 					<SubWrapper style="compact" className="max-w-4xl gap-3">
@@ -519,7 +762,7 @@ export default function KnowledgeBaseArticlePage({ articleId }: { articleId: str
 						<InlineText
 							value={article.title}
 							maxLength={300}
-							disabled={!editable}
+							disabled={!editable || view.kind !== "draft"}
 							allowEmpty
 							placeholder="Untitled"
 							autoFocus={!article.title}
@@ -529,44 +772,59 @@ export default function KnowledgeBaseArticlePage({ articleId }: { articleId: str
 							}}
 							onSave={(title) => actions.updateArticle(article.id, { title })}
 						/>
-						{draft.conflict && (
-							<Alert>
-								<IconAlertTriangle className="size-4" />
-								<AlertTitle>
-									{conflictAuthor ? conflictAuthor.displayName || conflictAuthor.name : "Someone else"} saved
-									this draft while you were editing
-								</AlertTitle>
-								<AlertDescription className="text-xs text-muted-foreground">
-									<span>
-										Your changes aren't saved. Keep yours to replace theirs, or take theirs and lose yours.
-									</span>
-									<span className="mt-2 flex gap-2">
-										<Button size="sm" variant="outline" onClick={draft.takeTheirs}>
-											Use theirs
-										</Button>
-										<Button size="sm" variant="secondary" onClick={draft.keepMine}>
-											Keep mine
-										</Button>
-									</span>
-								</AlertDescription>
-							</Alert>
-						)}
-						{draft.loadError ? (
-							<p className="text-xs text-muted-foreground">{draft.loadError}</p>
-						) : draft.editorContent ? (
-							<Editor
-								key={`${articleId}-${draft.editorVersion}`}
-								defaultContent={draft.editorContent}
-								readonly={!editable}
-								firstLinePlaceholder="Write something, or press / for blocks"
-								categories={categories}
-								hideBlockHandle={true}
-								onChange={draft.onChange}
-								onMenuOpenChange={draft.onMenuOpenChange}
-								onBlur={draft.flush}
+						{view.kind !== "draft" ? (
+							<ArticleVersionView
+								orgId={organization.id}
+								articleId={article.id}
+								draft={{
+									content: draft.draft?.content ?? null,
+									publishedContent: draft.draft?.publishedContent ?? null,
+									publishedVersion: article.publishedVersion,
+								}}
 							/>
 						) : (
-							<div className="h-24 animate-pulse rounded-lg bg-muted/40" />
+							<>
+								{draft.conflict && (
+									<Alert>
+										<IconAlertTriangle className="size-4" />
+										<AlertTitle>
+											{conflictAuthor ? conflictAuthor.displayName || conflictAuthor.name : "Someone else"}{" "}
+											saved this draft while you were editing
+										</AlertTitle>
+										<AlertDescription className="text-xs text-muted-foreground">
+											<span>
+												Your changes aren't saved. Keep yours to replace theirs, or take theirs and lose
+												yours.
+											</span>
+											<span className="mt-2 flex gap-2">
+												<Button size="sm" variant="outline" onClick={draft.takeTheirs}>
+													Use theirs
+												</Button>
+												<Button size="sm" variant="secondary" onClick={draft.keepMine}>
+													Keep mine
+												</Button>
+											</span>
+										</AlertDescription>
+									</Alert>
+								)}
+								{draft.loadError ? (
+									<p className="text-xs text-muted-foreground">{draft.loadError}</p>
+								) : draft.editorContent ? (
+									<Editor
+										key={`${articleId}-${draft.editorVersion}`}
+										defaultContent={draft.editorContent}
+										readonly={!editable}
+										firstLinePlaceholder="Write something, or press / for blocks"
+										categories={categories}
+										hideBlockHandle={true}
+										onChange={draft.onChange}
+										onMenuOpenChange={draft.onMenuOpenChange}
+										onBlur={draft.flush}
+									/>
+								) : (
+									<div className="h-24 animate-pulse rounded-lg bg-muted/40" />
+								)}
+							</>
 						)}
 					</SubWrapper>
 				) : isLoading ? (
@@ -587,7 +845,6 @@ export default function KnowledgeBaseArticlePage({ articleId }: { articleId: str
 				onClose={() => setDeleteOpen(false)}
 				onDeleted={() => void navigate({ to: "/$orgId/knowledge-base", params: { orgId: organization.id } })}
 			/>
-			<DiscardDraftDialog open={discardOpen} onClose={() => setDiscardOpen(false)} onConfirm={draft.discard} />
 		</Page>
 	);
 }

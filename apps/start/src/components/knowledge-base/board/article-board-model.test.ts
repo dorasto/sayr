@@ -47,6 +47,7 @@ function article(id: string, overrides: Partial<KbAdminArticle> = {}): KbAdminAr
 		author: null,
 		draftUpdatedAt: null,
 		hasUnpublishedChanges: false,
+		votes: { up: 0, down: 0 },
 		...overrides,
 	};
 }

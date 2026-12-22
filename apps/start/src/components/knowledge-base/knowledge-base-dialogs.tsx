@@ -282,44 +282,121 @@ export function DeleteArticleDialog({
 	);
 }
 
-/** Confirms throwing away an article's unpublished edits (SAY-122). `onConfirm` resolves true when it worked. */
-export function DiscardDraftDialog({
+/**
+ * A confirm step for one article action, in the app's confirm-popover style (`create-label.tsx`): a short message,
+ * Cancel and the action. Pass `trigger` to open it from a button, or `anchor` to position it against an element
+ * when it's opened from elsewhere (a menu). Resolves true when the action worked.
+ */
+function KbConfirmPopover({
 	open,
-	onClose,
+	onOpenChange,
+	trigger,
+	anchor,
+	message,
+	confirmLabel,
+	destructive = true,
 	onConfirm,
 }: {
 	open: boolean;
-	onClose: () => void;
+	onOpenChange: (open: boolean) => void;
+	trigger?: ReactElement;
+	anchor?: Element | null;
+	message: string;
+	confirmLabel: string;
+	destructive?: boolean;
 	onConfirm: () => Promise<boolean>;
 }) {
 	const [busy, setBusy] = useState(false);
-	if (!open) return null;
 	return (
-		<AdaptiveDialog open onOpenChange={(next) => !next && onClose()}>
-			<AdaptiveDialogContent>
-				<AdaptiveDialogHeader className="bg-card">
-					<AdaptiveDialogTitle>Discard changes</AdaptiveDialogTitle>
-					<AdaptiveDialogDescription>
-						The draft goes back to the published version. Everyone editing it loses the unpublished changes.
-					</AdaptiveDialogDescription>
-				</AdaptiveDialogHeader>
-				<AdaptiveDialogFooter>
-					<AdaptiveDialogClose render={<Button variant="outline" />}>Cancel</AdaptiveDialogClose>
+		<Popover open={open} onOpenChange={onOpenChange}>
+			{trigger && <PopoverTrigger render={trigger} />}
+			<PopoverContent
+				align="end"
+				anchor={trigger ? undefined : anchor}
+				className="p-4 w-60 flex flex-col gap-3 bg-card border border-muted shadow-md"
+			>
+				<p className="text-sm text-muted-foreground">{message}</p>
+				<div className="flex justify-end gap-2">
+					<Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+						Cancel
+					</Button>
 					<Button
-						variant="destructive"
+						variant={destructive ? "destructive" : "default"}
+						size="sm"
 						disabled={busy}
 						className={cn(busy && "opacity-50")}
 						onClick={async () => {
 							setBusy(true);
 							const ok = await onConfirm();
 							setBusy(false);
-							if (ok) onClose();
+							if (ok) onOpenChange(false);
 						}}
 					>
-						Discard changes
+						{confirmLabel}
 					</Button>
-				</AdaptiveDialogFooter>
-			</AdaptiveDialogContent>
-		</AdaptiveDialog>
+				</div>
+			</PopoverContent>
+		</Popover>
+	);
+}
+
+type ConfirmPopoverProps = {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	trigger?: ReactElement;
+	anchor?: Element | null;
+	onConfirm: () => Promise<boolean>;
+};
+
+/** Confirms throwing away an article's unpublished edits (SAY-122). */
+export function DiscardDraftPopover(props: ConfirmPopoverProps) {
+	return (
+		<KbConfirmPopover
+			{...props}
+			message="Go back to the published version? Everyone editing loses the unpublished changes."
+			confirmLabel="Discard"
+		/>
+	);
+}
+
+/** Confirms taking an article off the public knowledge base (SAY-123). */
+export function UnpublishArticlePopover(props: ConfirmPopoverProps) {
+	return (
+		<KbConfirmPopover
+			{...props}
+			message="Take this article off your knowledge base? The draft and its history are kept."
+			confirmLabel="Unpublish"
+		/>
+	);
+}
+
+/** Confirms copying a published version into the draft (SAY-124). */
+export function RestoreVersionPopover({
+	version,
+	replacesEdits,
+	...props
+}: ConfirmPopoverProps & { version: number; replacesEdits: boolean }) {
+	return (
+		<KbConfirmPopover
+			{...props}
+			destructive={replacesEdits}
+			message={
+				replacesEdits
+					? `Replace the draft with version ${version}? Its unpublished changes are lost.`
+					: `Replace the draft with version ${version}? Nothing goes live until you publish.`
+			}
+			confirmLabel="Restore"
+		/>
+	);
+}
+
+/** Confirms removing a reader's vote and message (SAY-128). */
+export function RemoveFeedbackPopover(props: ConfirmPopoverProps) {
+	return (
+		<KbConfirmPopover
+			{...props}
+			message="Remove this vote and its message? This can't be undone."
+			confirmLabel="Remove"
+		/>
 	);
 }

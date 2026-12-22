@@ -136,6 +136,7 @@ export function useSseClientId(): string {
 export function useKnowledgeBaseAccess(usage: { collections: number; articles: number }) {
 	const { organization, permissions } = useLayoutOrganization();
 	const kb = permissions.knowledgeBase;
+	const canModerateVotes = !!permissions.moderation?.manageVotes;
 	const edition = (import.meta.env.VITE_SAYR_EDITION ?? "community") as Edition;
 	return useMemo(() => {
 		const check = (action: KbWriteAction) => checkKbWrite(edition, organization.plan, usage, action);
@@ -153,8 +154,10 @@ export function useKnowledgeBaseAccess(usage: { collections: number; articles: n
 			canPublish: !!(kb?.manage || kb?.publishDrafts),
 			canDeleteArticles: !!(kb?.manage || kb?.manageCollections),
 			canManageTags: !!(kb?.manage || kb?.manageTags),
+			/** Remove readers' votes and feedback (SAY-128), like moderating task votes. */
+			canModerateFeedback: canModerateVotes,
 			createCollection,
 			createArticle,
 		};
-	}, [edition, organization.plan, kb, usage]);
+	}, [edition, organization.plan, kb, canModerateVotes, usage]);
 }

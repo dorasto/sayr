@@ -1,4 +1,4 @@
-import type { KbAdminArticle, KbArticleDraftView, schema } from "@repo/database";
+import type { KbAdminArticle, KbArticleDraftView, KbArticleFeedbackItem, schema } from "@repo/database";
 import type { NodeJSON } from "prosekit/core";
 
 const API_URL = import.meta.env.VITE_APP_ENV === "development" ? "/backend-api/internal" : "/api/internal";
@@ -222,4 +222,66 @@ export function discardKbArticleDraftAction(orgId: string, articleId: string, ss
 		sseClientId,
 		article_id: articleId,
 	});
+}
+
+// ─── Publishing (SAY-123) ────────────────────────────────────────────────────
+
+/** Publishes the draft at `revision`. A 409 (`reason: "conflict"`) means the draft was saved since. */
+export function publishKbArticleAction(orgId: string, articleId: string, revision: number, sseClientId: string) {
+	return request<KbAdminArticle>("POST", "/article/publish", {
+		org_id: orgId,
+		sseClientId,
+		article_id: articleId,
+		revision,
+	});
+}
+
+export function unpublishKbArticleAction(orgId: string, articleId: string, sseClientId: string) {
+	return request<KbAdminArticle>("POST", "/article/unpublish", { org_id: orgId, sseClientId, article_id: articleId });
+}
+
+// ─── History (SAY-124) ───────────────────────────────────────────────────────
+
+export type KbArticleVersionSummary = Omit<schema.kbArticleVersionType, "content">;
+
+export interface KbArticleHistory {
+	versions: KbArticleVersionSummary[];
+	changes: schema.kbArticleChangeType[];
+}
+
+export function getKbArticleHistoryAction(orgId: string, articleId: string) {
+	return request<KbArticleHistory>(
+		"GET",
+		`/article/${encodeURIComponent(articleId)}/history?org_id=${encodeURIComponent(orgId)}`
+	);
+}
+
+export function getKbArticleVersionAction(orgId: string, articleId: string, version: number) {
+	return request<schema.kbArticleVersionType>(
+		"GET",
+		`/article/${encodeURIComponent(articleId)}/version/${version}?org_id=${encodeURIComponent(orgId)}`
+	);
+}
+
+/** Copies a published version into the draft. */
+export function restoreKbArticleVersionAction(orgId: string, articleId: string, version: number, sseClientId: string) {
+	return request<{ content: NodeJSON; revision: number }>("POST", "/article/restore", {
+		org_id: orgId,
+		sseClientId,
+		article_id: articleId,
+		version,
+	});
+}
+
+// ─── Feedback (SAY-128) ──────────────────────────────────────────────────────
+
+export function getKbArticleFeedbackAction(orgId: string, articleId: string) {
+	return request<KbArticleFeedbackItem[]>(
+		"GET",
+		`/article/${encodeURIComponent(articleId)}/feedback?org_id=${encodeURIComponent(orgId)}`
+	);
+}
+
+export function deleteKbFeedbackAction(orgId: string, feedbackId: string, sseClientId: string) {
+	return request("DELETE", "/feedback/delete", { org_id: orgId, sseClientId, feedback_id: feedbackId });
 }

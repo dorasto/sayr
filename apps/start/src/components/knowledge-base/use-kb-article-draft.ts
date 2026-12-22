@@ -65,6 +65,19 @@ function hasAnyContent(node: NodeJSON | null | undefined): boolean {
 const same = (a: NodeJSON | null | undefined, b: NodeJSON | null | undefined) =>
 	JSON.stringify(a) === JSON.stringify(b);
 
+/** The shared draft and published content, cached per article. The draft hook and the details panel share it. */
+export function useKbDraftQuery(orgId: string, articleId: string) {
+	return useQuery({
+		queryKey: draftKey(orgId, articleId),
+		queryFn: async () => {
+			const result = await getKbArticleDraftAction(orgId, articleId);
+			if (!result.success || !result.data) throw new Error(result.error ?? "Couldn't load the draft.");
+			return result.data;
+		},
+		staleTime: 0,
+	});
+}
+
 /**
  * An article's shared draft (SAY-122): loads it, autosaves edits with a revision check, applies other people's
  * saves live, and keeps unsaved edits in this browser until the server has them.
@@ -93,15 +106,7 @@ export function useKbArticleDraft({
 	const sseClientId = useSseClientId();
 	const { setArticles } = useKnowledgeBaseCache(orgId);
 
-	const query = useQuery({
-		queryKey: draftKey(orgId, articleId),
-		queryFn: async () => {
-			const result = await getKbArticleDraftAction(orgId, articleId);
-			if (!result.success || !result.data) throw new Error(result.error ?? "Couldn't load the draft.");
-			return result.data;
-		},
-		staleTime: 0,
-	});
+	const query = useKbDraftQuery(orgId, articleId);
 
 	const [editorContent, setEditorContent] = useState<NodeJSON | null>(null);
 	const [editorVersion, setEditorVersion] = useState(0);
@@ -214,7 +219,9 @@ export function useKbArticleDraft({
 				}
 				if (result.reason === "conflict" && result.data && "content" in result.data) {
 					const theirs = result.data;
-					setConflict({ content: theirs.content, revision: theirs.revision, updatedBy: theirs.updatedBy });
+					const next = { content: theirs.content, revision: theirs.revision, updatedBy: theirs.updatedBy };
+					conflictRef.current = next;
+					setConflict(next);
 					setStatus("conflict");
 					return;
 				}
@@ -336,6 +343,27 @@ export function useKbArticleDraft({
 		return true;
 	}, [debouncedSave, orgId, articleId, sseClientId, patchCache, setArticles, loadServerDraft]);
 
+	/**
+	 * Saves anything pending, then returns the revision the server has, for publishing. Null when the draft can't be
+	 * saved right now (a conflict, offline, or an error), so the caller doesn't publish something it isn't showing.
+	 */
+	const settle = useCallback(async (): Promise<number | null> => {
+		debouncedSave.cancel();
+		while (savingRef.current) await new Promise((resolve) => setTimeout(resolve, 50));
+		if (isDirty()) await save();
+		return conflictRef.current || isDirty() ? null : revisionRef.current;
+	}, [debouncedSave, isDirty, save]);
+
+	/** Replaces the editor with a draft the server returned (restoring a version). */
+	const replaceWith = useCallback(
+		(next: { content: NodeJSON | null; revision: number }) => {
+			debouncedSave.cancel();
+			patchCache({ content: next.content, revision: next.revision });
+			loadServerDraft(next);
+		},
+		[debouncedSave, patchCache, loadServerDraft]
+	);
+
 	const hasContent = useCallback(() => hasAnyContent(contentRef.current), []);
 
 	return {
@@ -353,6 +381,10 @@ export function useKbArticleDraft({
 		takeTheirs,
 		keepMine,
 		discard,
+		settle,
+		replaceWith,
+		/** Refetches the draft and the published content (after a publish). Doesn't touch the editor. */
+		refresh: query.refetch,
 		/** True while there's content here the server doesn't have yet. */
 		isDirty,
 		/** Whether the editor has any text or media (saved or not). */

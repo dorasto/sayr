@@ -12,7 +12,16 @@ import {
 } from "@repo/ui/components/dropdown-menu";
 import { cn } from "@repo/ui/lib/utils";
 import { formatDateCompact, getInitials } from "@repo/util";
-import { IconArrowDown, IconArrowUp, IconDots, IconEyeOff, IconFolder, IconTrash } from "@tabler/icons-react";
+import {
+	IconArrowDown,
+	IconArrowUp,
+	IconDots,
+	IconEyeOff,
+	IconFolder,
+	IconThumbDown,
+	IconThumbUp,
+	IconTrash,
+} from "@tabler/icons-react";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { STATUS_CONFIG } from "@/components/board/config/field-config";
@@ -66,6 +75,27 @@ function UpdatedAt({ article, className }: { article: ArticleItem; className?: s
 	const updatedAt = getArticleUpdatedAt(article);
 	if (!updatedAt) return null;
 	return <time className={cn("shrink-0 tabular-nums", className)}>{formatDateCompact(updatedAt)}</time>;
+}
+
+/** Readers' up and down votes (SAY-128), muted; nothing when there are none. */
+function VoteCounts({ article }: { article: ArticleItem }) {
+	const { up, down } = article.votes;
+	if (!up && !down) return null;
+	return (
+		<span
+			title={`${up} helpful, ${down} not helpful`}
+			className="flex shrink-0 items-center gap-1.5 tabular-nums text-muted-foreground"
+		>
+			<span className="flex items-center gap-0.5">
+				<IconThumbUp className="size-3.5" />
+				{up}
+			</span>
+			<span className="flex items-center gap-0.5">
+				<IconThumbDown className="size-3.5" />
+				{down}
+			</span>
+		</span>
+	);
 }
 
 function AuthorAvatar({ article }: { article: ArticleItem }) {
@@ -185,6 +215,7 @@ export function ArticleBoardRow({ item: article }: BoardEntityRowProps<ArticleIt
 					))}
 				</span>
 				<PrivateMarker article={article} />
+				<VoteCounts article={article} />
 				<UpdatedAt article={article} className="text-muted-foreground" />
 				<AuthorAvatar article={article} />
 			</Link>
@@ -212,6 +243,7 @@ export function ArticleBoardCard({ item: article }: BoardEntityCardProps<Article
 			</div>
 			<div className="flex items-center gap-2 text-muted-foreground">
 				<span className="min-w-0 flex-1 truncate">{article.collection?.name}</span>
+				<VoteCounts article={article} />
 				<UpdatedAt article={article} />
 				<AuthorAvatar article={article} />
 			</div>
