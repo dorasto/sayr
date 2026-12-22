@@ -1,4 +1,5 @@
-import type { KbAdminArticle, schema } from "@repo/database";
+import type { KbAdminArticle, KbArticleDraftView, schema } from "@repo/database";
+import type { NodeJSON } from "prosekit/core";
 
 const API_URL = import.meta.env.VITE_APP_ENV === "development" ? "/backend-api/internal" : "/api/internal";
 const BASE = `${API_URL}/v1/admin/knowledge-base`;
@@ -13,6 +14,9 @@ export interface KbAdminData {
 	articles: KbAdminArticle[];
 	tags: schema.kbTagType[];
 }
+
+/** The error `request` returns when the server couldn't be reached (offline, or the request didn't go out). */
+export const UNREACHABLE_ERROR = "Couldn't reach the server.";
 
 async function request<T>(
 	method: string,
@@ -33,7 +37,7 @@ async function request<T>(
 		return result;
 	} catch (error) {
 		console.error(`Knowledge base request failed: ${method} ${path}`, { error });
-		return { success: false, error: "Couldn't reach the server." };
+		return { success: false, error: UNREACHABLE_ERROR };
 	}
 }
 
@@ -176,5 +180,46 @@ export function setKbArticleTagsAction(orgId: string, articleId: string, tagIds:
 		sseClientId,
 		article_id: articleId,
 		tag_ids: tagIds,
+	});
+}
+
+// ─── Drafts (SAY-122) ────────────────────────────────────────────────────────
+
+/** The shared draft plus the published content, from `GET /article/:id/draft` (`getKbArticleDraft`). */
+export type KbArticleDraft = KbArticleDraftView;
+
+export function getKbArticleDraftAction(orgId: string, articleId: string) {
+	return request<KbArticleDraft>(
+		"GET",
+		`/article/${encodeURIComponent(articleId)}/draft?org_id=${encodeURIComponent(orgId)}`
+	);
+}
+
+/**
+ * Saves the draft if nobody else saved since `baseRevision`. On a conflict the reply has `reason: "conflict"` and
+ * `data` is their draft. `keepalive` so a save started while the tab closes still goes out.
+ */
+export function saveKbArticleDraftAction(
+	orgId: string,
+	articleId: string,
+	content: NodeJSON,
+	baseRevision: number,
+	sseClientId: string,
+	options?: { keepalive?: boolean }
+) {
+	return request<{ revision: number; updatedAt: string } | KbArticleDraft>(
+		"POST",
+		"/article/draft/save",
+		{ org_id: orgId, sseClientId, article_id: articleId, content, base_revision: baseRevision },
+		options
+	);
+}
+
+/** Puts the draft back to the published content. */
+export function discardKbArticleDraftAction(orgId: string, articleId: string, sseClientId: string) {
+	return request<{ content: NodeJSON; revision: number }>("POST", "/article/draft/discard", {
+		org_id: orgId,
+		sseClientId,
+		article_id: articleId,
 	});
 }

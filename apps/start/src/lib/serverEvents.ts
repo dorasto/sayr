@@ -4,6 +4,7 @@ import type { KbAdminArticle, schema } from "@repo/database";
 import { headlessToast } from "@repo/ui/components/headless-toast";
 import { useStateManagement } from "@repo/ui/hooks/useStateManagement.ts";
 import { sendWindowMessage } from "@repo/ui/hooks/useWindowMessaging.ts";
+import type { NodeJSON } from "prosekit/core";
 import { useEffect, useRef, useState } from "react";
 
 const API_URL = import.meta.env.VITE_APP_ENV === "development" ? "/backend-api" : "/api";
@@ -283,6 +284,17 @@ export type ServerEventMessage =
 	| (BaseMessage & {
 			type: "UPDATE_KB_TAGS";
 			data: schema.kbTagType[];
+	  })
+	// Someone saved or discarded an article's shared draft (SAY-122).
+	| (BaseMessage & {
+			type: "UPDATE_KB_DRAFT";
+			data: {
+				articleId: string;
+				content: NodeJSON | null;
+				revision: number;
+				updatedBy: string | null;
+				updatedAt: string;
+			};
 	  })
 	| (BaseMessage & {
 			type: "UPDATE_RELEASE_STATUS_UPDATES";

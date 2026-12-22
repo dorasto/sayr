@@ -540,16 +540,18 @@ export async function discardKbArticleDraft(orgId: string, articleId: string, us
 	return db.transaction(async (tx) => {
 		const article = await tx.query.kbArticle.findFirst({
 			where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)),
-			columns: { publishedContent: true },
+			columns: { publishedContent: true, publishedAt: true },
 		});
-		if (!article?.publishedContent) return null;
+		if (!article?.publishedContent || !article.publishedAt) return null;
 		const [draft] = await tx
 			.update(schema.kbArticleDraft)
 			.set({
 				content: article.publishedContent,
 				revision: sql`${schema.kbArticleDraft.revision} + 1`,
 				updatedBy: userId,
-				updatedAt: new Date(),
+				// The published time, not now: the draft is that version again, and `hasUnpublishedChanges`
+				// compares the two times.
+				updatedAt: article.publishedAt,
 			})
 			.where(eq(schema.kbArticleDraft.articleId, articleId))
 			.returning();

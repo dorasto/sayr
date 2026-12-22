@@ -281,3 +281,45 @@ export function DeleteArticleDialog({
 		</AdaptiveDialog>
 	);
 }
+
+/** Confirms throwing away an article's unpublished edits (SAY-122). `onConfirm` resolves true when it worked. */
+export function DiscardDraftDialog({
+	open,
+	onClose,
+	onConfirm,
+}: {
+	open: boolean;
+	onClose: () => void;
+	onConfirm: () => Promise<boolean>;
+}) {
+	const [busy, setBusy] = useState(false);
+	if (!open) return null;
+	return (
+		<AdaptiveDialog open onOpenChange={(next) => !next && onClose()}>
+			<AdaptiveDialogContent>
+				<AdaptiveDialogHeader className="bg-card">
+					<AdaptiveDialogTitle>Discard changes</AdaptiveDialogTitle>
+					<AdaptiveDialogDescription>
+						The draft goes back to the published version. Everyone editing it loses the unpublished changes.
+					</AdaptiveDialogDescription>
+				</AdaptiveDialogHeader>
+				<AdaptiveDialogFooter>
+					<AdaptiveDialogClose render={<Button variant="outline" />}>Cancel</AdaptiveDialogClose>
+					<Button
+						variant="destructive"
+						disabled={busy}
+						className={cn(busy && "opacity-50")}
+						onClick={async () => {
+							setBusy(true);
+							const ok = await onConfirm();
+							setBusy(false);
+							if (ok) onClose();
+						}}
+					>
+						Discard changes
+					</Button>
+				</AdaptiveDialogFooter>
+			</AdaptiveDialogContent>
+		</AdaptiveDialog>
+	);
+}
