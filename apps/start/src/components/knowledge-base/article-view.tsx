@@ -10,10 +10,15 @@ import {
 import type { ServerEventMessage } from "@/lib/serverEvents";
 
 /**
- * What the article page's main area shows: the live article (read-only), the draft (editable), or one published
- * version from History (read-only, highlighted against the version before it).
+ * What the article page's main area shows: the live article (read-only), the draft (editable), the draft's changes
+ * against Live before publishing ("review"), or one published version from History (read-only, highlighted against
+ * the version before it).
  */
-export type ArticleView = { kind: "live" } | { kind: "draft" } | { kind: "version"; version: number };
+export type ArticleView =
+	| { kind: "live" }
+	| { kind: "draft" }
+	| { kind: "review" }
+	| { kind: "version"; version: number };
 
 /** Page actions the panel tabs need; the draft lives on the page. */
 export interface ArticleViewActions {
@@ -23,6 +28,18 @@ export interface ArticleViewActions {
 	hasUnpublishedEdits: boolean;
 	/** Whether the article is live; decides the default view. */
 	isPublished: boolean;
+	/** Whether the viewer can edit the draft / publish it. */
+	editable: boolean;
+	canPublish: boolean;
+	/** Whether the draft has anything Live doesn't (or the article was never published). */
+	hasChanges: boolean;
+	publishing: boolean;
+	/** Saves anything pending. False when it can't be saved right now (conflict, offline, error). */
+	saveDraft: () => Promise<boolean>;
+	/** Saves, then takes a snapshot of the draft to show against Live before publishing. */
+	startReview: () => Promise<boolean>;
+	/** Publishes the reviewed draft. */
+	confirmPublish: () => Promise<boolean>;
 }
 
 interface ArticleViewContextValue extends ArticleViewActions {
@@ -50,15 +67,12 @@ export function ArticleViewProvider({
 	useEffect(() => {
 		if (articleId) setPicked(null);
 	}, [articleId]);
-	const { restoreVersion, hasUnpublishedEdits, isPublished } = actions;
+	const { isPublished } = actions;
 	const view = useMemo<ArticleView>(
 		() => (picked && !(picked.kind === "live" && !isPublished) ? picked : { kind: isPublished ? "live" : "draft" }),
 		[picked, isPublished]
 	);
-	const value = useMemo(
-		() => ({ view, setView: setPicked, restoreVersion, hasUnpublishedEdits, isPublished }),
-		[view, restoreVersion, hasUnpublishedEdits, isPublished]
-	);
+	const value = useMemo(() => ({ ...actions, view, setView: setPicked }), [actions, view]);
 	return <ArticleViewContext.Provider value={value}>{children}</ArticleViewContext.Provider>;
 }
 

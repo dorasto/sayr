@@ -30,8 +30,8 @@ import { ensureCdnUrl, formatDateCompact, formatDateTime } from "@repo/util";
 import {
 	IconAlertTriangle,
 	IconArrowBackUp,
-	IconArrowsDiff,
 	IconBook,
+	IconDeviceFloppy,
 	IconDots,
 	IconEyeOff,
 	IconFolder,
@@ -56,9 +56,8 @@ import {
 	ArticleVersionActions,
 	ArticleVersionSummary,
 	ArticleVersionView,
-	TOOLBAR_ICON_BUTTON,
 } from "@/components/knowledge-base/article-version-view";
-import { ArticleViewProvider, useArticleView } from "@/components/knowledge-base/article-view";
+import { type ArticleView, ArticleViewProvider, useArticleView } from "@/components/knowledge-base/article-view";
 import {
 	type ArticleItem,
 	getArticleStatus,
@@ -246,6 +245,88 @@ function MetaRow({ date, children }: { date: Date | string | null; children: Rea
  * The right panel: status, visibility, collection, slug, tags, author and last update, as a stack of sidebar fields
  * like the task and release panels (icon and value, no label column). Reads the article from context.
  */
+/**
+ * Editing and publishing, at the top of the Details tab. Edit draft opens the draft; on the draft it becomes Save
+ * draft (saves, then back to Live). Publish shows up whenever the draft has changes, from any view: it shows the
+ * changes against Live in the main area, then Confirm publish.
+ */
+function ArticlePanelActions() {
+	const { view, setView, editable, canPublish, hasChanges, publishing, saveDraft, startReview, confirmPublish } =
+		useArticleView();
+	const [busy, setBusy] = useState(false);
+	const run = async (action: () => Promise<boolean>, next: ArticleView) => {
+		setBusy(true);
+		const ok = await action();
+		setBusy(false);
+		if (ok) setView(next);
+	};
+	const showPublish = canPublish && hasChanges;
+	if (!editable && !showPublish) return null;
+
+	if (view.kind === "review") {
+		return (
+			<div className="flex flex-wrap items-center gap-1">
+				<Button
+					variant="primary"
+					size="sm"
+					className={PANEL_ACTION}
+					disabled={publishing}
+					onClick={() => void run(confirmPublish, { kind: "live" })}
+				>
+					<IconRocket className="size-3.5" />
+					{publishing ? "Publishing..." : "Confirm publish"}
+				</Button>
+				<Button
+					variant="primary"
+					size="sm"
+					className={cn(PANEL_ACTION, "bg-transparent")}
+					disabled={publishing}
+					onClick={() => setView({ kind: "live" })}
+				>
+					Cancel
+				</Button>
+			</div>
+		);
+	}
+	return (
+		<div className="flex flex-wrap items-center gap-1">
+			{editable &&
+				(view.kind === "draft" ? (
+					<Button
+						variant="primary"
+						size="sm"
+						className={PANEL_ACTION}
+						disabled={busy}
+						onClick={() => void run(saveDraft, { kind: "live" })}
+					>
+						<IconDeviceFloppy className="size-3.5" />
+						Save draft
+					</Button>
+				) : (
+					<Button variant="primary" size="sm" className={PANEL_ACTION} onClick={() => setView({ kind: "draft" })}>
+						<IconPencil className="size-3.5" />
+						Edit draft
+					</Button>
+				))}
+			{showPublish && (
+				<Button
+					variant="primary"
+					size="sm"
+					className={PANEL_ACTION}
+					disabled={busy}
+					onClick={() => void run(startReview, { kind: "review" })}
+				>
+					<IconRocket className="size-3.5" />
+					Publish
+				</Button>
+			)}
+		</div>
+	);
+}
+
+/** Panel action buttons, in the header button style. */
+const PANEL_ACTION = "w-fit gap-1 text-xs p-1 px-1.5 h-auto rounded-lg";
+
 function ArticleDetailsPanel({ articleId }: { articleId: string }) {
 	const { organization, collections, tags, items, access, actions } = useKnowledgeBaseContext();
 	const tagActions = useKbTagActions(organization.id);
@@ -273,6 +354,7 @@ function ArticleDetailsPanel({ articleId }: { articleId: string }) {
 
 	return (
 		<div className="flex flex-col gap-2">
+			<ArticlePanelActions />
 			<span className={FIELD_ROW}>
 				{statusConfig.icon("h-4 w-4")}
 				{statusConfig.label}
@@ -463,6 +545,9 @@ const STATUS_TEXT: Record<KbDraftStatus, string> = {
 
 const ARTICLE_PANEL_ID = "kb-article-panel";
 
+/** The article title, shared by the draft's input and the read-only views so it doesn't jump between them. */
+const TITLE_CLASS = "text-2xl font-bold md:text-2xl";
+
 /** Header buttons, matching the other page headers. `active` gets the accent fill, like the panel toggle. */
 const HEADER_BUTTON = "w-fit gap-1 text-xs p-1 h-auto rounded-lg";
 
@@ -485,8 +570,50 @@ export default function KnowledgeBaseArticlePage({ articleId }: { articleId: str
 		// Until the article loads, assume private so nothing is uploaded as a public file by mistake.
 		mediaVisibility: !article || isPrivate ? "internal" : "public",
 	});
-	const { replaceWith } = draft;
+	const { replaceWith, settle, currentContent, refresh } = draft;
 	const sseClientId = useSseClientId();
+	const { access } = useKnowledgeBaseContext();
+	const { setArticles } = useKnowledgeBase();
+	const [publishing, setPublishing] = useState(false);
+	// The draft as it was when Publish was pressed, shown against Live until it's confirmed.
+	const [reviewDoc, setReviewDoc] = useState<NodeJSON | null>(null);
+	const isPublished = !!article?.publishedAt;
+
+	const saveDraft = useCallback(async () => {
+		if ((await settle()) !== null) return true;
+		headlessToast.error({ title: "Draft not saved", description: "Check the conflict or your connection." });
+		return false;
+	}, [settle]);
+
+	const startReview = useCallback(async () => {
+		if (!(await saveDraft())) return false;
+		setReviewDoc(currentContent());
+		return true;
+	}, [saveDraft, currentContent]);
+
+	const confirmPublish = useCallback(async () => {
+		if (!article) return false;
+		setPublishing(true);
+		const revision = await settle();
+		if (revision === null) {
+			setPublishing(false);
+			headlessToast.error({ title: "Not published", description: "Save the draft first." });
+			return false;
+		}
+		const result = await publishKbArticleAction(organization.id, article.id, revision, sseClientId);
+		setPublishing(false);
+		if (!result.success || !result.data) {
+			headlessToast.error({ title: "Not published", description: result.error ?? "Try again." });
+			if (result.reason === "conflict") void refresh();
+			return false;
+		}
+		const row = result.data;
+		setArticles((prev) => upsertArticles(prev, [row]));
+		setReviewDoc(null);
+		void refresh();
+		headlessToast({ title: "Published", description: article.title || "Untitled" });
+		return true;
+	}, [article, settle, organization.id, sseClientId, refresh, setArticles]);
 
 	const restoreVersion = useCallback(
 		async (version: number) => {
@@ -501,16 +628,37 @@ export default function KnowledgeBaseArticlePage({ articleId }: { articleId: str
 		[organization.id, articleId, sseClientId, replaceWith]
 	);
 
+	const hasUnpublishedEdits = !!article?.hasUnpublishedChanges || draft.status === "unsaved";
+	const actions = useMemo(
+		() => ({
+			restoreVersion: editable ? restoreVersion : null,
+			hasUnpublishedEdits,
+			isPublished,
+			editable,
+			canPublish: !!article && editable && access.canPublish,
+			hasChanges: !isPublished || hasUnpublishedEdits,
+			publishing,
+			saveDraft,
+			startReview,
+			confirmPublish,
+		}),
+		[
+			editable,
+			restoreVersion,
+			hasUnpublishedEdits,
+			isPublished,
+			article,
+			access.canPublish,
+			publishing,
+			saveDraft,
+			startReview,
+			confirmPublish,
+		]
+	);
+
 	return (
-		<ArticleViewProvider
-			articleId={articleId}
-			actions={{
-				restoreVersion: editable ? restoreVersion : null,
-				hasUnpublishedEdits: !!article?.hasUnpublishedChanges || draft.status === "unsaved",
-				isPublished: !!article?.publishedAt,
-			}}
-		>
-			<ArticlePage articleId={articleId} article={article} draft={draft} />
+		<ArticleViewProvider articleId={articleId} actions={actions}>
+			<ArticlePage articleId={articleId} article={article} draft={draft} reviewDoc={reviewDoc} />
 		</ArticleViewProvider>
 	);
 }
@@ -519,10 +667,12 @@ function ArticlePage({
 	articleId,
 	article,
 	draft,
+	reviewDoc,
 }: {
 	articleId: string;
 	article: ArticleItem | null;
 	draft: ReturnType<typeof useKbArticleDraft>;
+	reviewDoc: NodeJSON | null;
 }) {
 	const { organization, isLoading, access, actions } = useKnowledgeBaseContext();
 	const { setArticles } = useKnowledgeBase();
@@ -533,7 +683,6 @@ function ArticlePage({
 	const [deleteOpen, setDeleteOpen] = useState(false);
 	const [confirm, setConfirm] = useState<"discard" | "unpublish" | null>(null);
 	const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
-	const [publishing, setPublishing] = useState(false);
 	const { editable, readOnlyReason } = useArticleEditable(article);
 	const titleDraft = useRef("");
 	const { setValue: setMentionContext } = useStateManagement<MentionContext | null>("mentionContext", null);
@@ -552,12 +701,10 @@ function ArticlePage({
 	useEffect(() => {
 		if (publishedKey) void refresh();
 	}, [publishedKey, refresh]);
-	// "Show changes": the draft as it was when switched on, highlighted against the live version. The editor stays
-	// mounted (hidden) underneath, so nothing typed is lost.
-	const [changesDoc, setChangesDoc] = useState<NodeJSON | null>(null);
+	// Nothing to review (reloaded, or someone else published): back to the draft.
 	useEffect(() => {
-		if (articleId || view.kind) setChangesDoc(null);
-	}, [articleId, view.kind]);
+		if (view.kind === "review" && !reviewDoc) setView({ kind: "draft" });
+	}, [view.kind, reviewDoc, setView]);
 
 	// Memoized: `Page` re-applies the panel config whenever this object changes, and this page re-renders on panel
 	// state changes, so an inline literal would loop.
@@ -578,29 +725,6 @@ function ArticlePage({
 
 	const upsertArticle = (row: KbAdminArticle) => setArticles((prev) => upsertArticles(prev, [row]));
 
-	const publish = async () => {
-		if (!article) return;
-		setPublishing(true);
-		const revision = await draft.settle();
-		if (revision === null) {
-			setPublishing(false);
-			headlessToast.error({ title: "Not published", description: "Save the draft first." });
-			return;
-		}
-		const result = await publishKbArticleAction(organization.id, article.id, revision, sseClientId);
-		setPublishing(false);
-		if (!result.success || !result.data) {
-			headlessToast.error({ title: "Not published", description: result.error ?? "Try again." });
-			if (result.reason === "conflict") void draft.refresh();
-			return;
-		}
-		upsertArticle(result.data);
-		setChangesDoc(null);
-		setView({ kind: "live" });
-		void draft.refresh();
-		headlessToast({ title: "Published", description: article.title || "Untitled" });
-	};
-
 	const unpublish = async () => {
 		if (!article) return false;
 		const result = await unpublishKbArticleAction(organization.id, article.id, sseClientId);
@@ -618,69 +742,27 @@ function ArticlePage({
 	const statusText = draft.status === "error" && draft.error ? draft.error : STATUS_TEXT[draft.status];
 	const isPublished = !!article?.publishedAt;
 	const canDiscard = editable && isPublished && !!draft.draft?.publishedContent && !!article?.hasUnpublishedChanges;
-	const canPublish = !!article && editable && access.canPublish;
 	const hasMenu = canDiscard || (isPublished && access.canPublish) || access.canDeleteArticles;
-	const needsPublish = !isPublished || !!article?.hasUnpublishedChanges || draft.status === "unsaved";
 
-	// Toolbar, like the board's: a muted readout on the left, small icon toggles on the right.
+	// Toolbar, like the board's: a muted readout on the left; actions for an open version on the right. Editing
+	// and publishing are in the panel.
+	const readout =
+		view.kind === "live"
+			? `Live · version ${article?.publishedVersion}${article?.publishedAt ? `, published ${formatDateCompact(article.publishedAt)}` : ""}`
+			: view.kind === "review"
+				? isPublished
+					? "Publishing · what changes from Live"
+					: "Publishing · the first version"
+				: `Draft · ${isPublished ? "readers see Live until you publish" : "not published yet"}${
+						editable && statusText && draft.status !== "saved" ? ` · ${statusText}` : ""
+					}`;
 	const toolbarLeft =
 		view.kind === "version" ? (
 			<ArticleVersionSummary articleId={articleId} version={view.version} />
 		) : (
-			<span className="truncate text-xs text-muted-foreground">
-				{view.kind === "live"
-					? `Live · version ${article?.publishedVersion}${article?.publishedAt ? `, published ${formatDateCompact(article.publishedAt)}` : ""}`
-					: isPublished
-						? "Draft · readers see Live until you publish"
-						: "Draft · not published yet"}
-				{view.kind === "draft" && editable && statusText && draft.status !== "saved" && ` · ${statusText}`}
-			</span>
+			<span className="truncate text-xs text-muted-foreground">{readout}</span>
 		);
-	const toolbarRight =
-		view.kind === "version" ? (
-			<ArticleVersionActions version={view.version} />
-		) : (
-			<>
-				{view.kind === "draft" && isPublished && draft.draft?.publishedContent && (
-					<Button
-						variant={changesDoc ? "secondary" : "ghost"}
-						size="sm"
-						aria-label="Show changes from Live"
-						tooltipText="Show changes from Live"
-						tooltipSide="bottom"
-						className={TOOLBAR_ICON_BUTTON}
-						onClick={() => setChangesDoc(changesDoc ? null : draft.currentContent())}
-					>
-						<IconArrowsDiff className="h-4 w-4" />
-					</Button>
-				)}
-				{isPublished && (
-					<Button
-						variant={view.kind === "draft" ? "secondary" : "ghost"}
-						size="sm"
-						aria-label={view.kind === "draft" ? "Back to Live" : "Open the draft"}
-						tooltipText={view.kind === "draft" ? "Back to Live" : "Open the draft"}
-						tooltipSide="bottom"
-						className={TOOLBAR_ICON_BUTTON}
-						onClick={() => setView({ kind: view.kind === "draft" ? "live" : "draft" })}
-					>
-						<IconPencil className="h-4 w-4" />
-					</Button>
-				)}
-				{view.kind === "draft" && canPublish && (
-					<Button
-						variant="ghost"
-						size="sm"
-						className="h-6 gap-1 px-1.5 text-xs"
-						disabled={publishing || !needsPublish || draft.status === "conflict"}
-						onClick={() => void publish()}
-					>
-						<IconRocket className="size-3.5" />
-						{publishing ? "Publishing..." : "Publish"}
-					</Button>
-				)}
-			</>
-		);
+	const toolbarRight = view.kind === "version" ? <ArticleVersionActions version={view.version} /> : null;
 
 	const header = (
 		<>
@@ -795,21 +877,45 @@ function ArticlePage({
 				{article ? (
 					<SubWrapper style="compact" top={false} className="max-w-4xl gap-3">
 						{readOnlyReason && <p className="text-xs text-muted-foreground">{readOnlyReason}</p>}
-						<InlineText
-							value={article.title}
-							maxLength={300}
-							disabled={!editable || view.kind !== "draft"}
-							allowEmpty
-							placeholder="Untitled"
-							autoFocus={!article.title}
-							className="h-auto border-none bg-transparent px-0 text-2xl font-bold shadow-none focus-visible:ring-0 md:text-2xl dark:bg-transparent"
-							onDraftChange={(next) => {
-								titleDraft.current = next;
-							}}
-							onSave={(title) => actions.updateArticle(article.id, { title })}
-						/>
+						{view.kind === "draft" && editable ? (
+							<InlineText
+								value={article.title}
+								maxLength={300}
+								disabled={false}
+								allowEmpty
+								placeholder="Untitled"
+								autoFocus={!article.title}
+								className={cn(
+									TITLE_CLASS,
+									"h-auto border-none bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
+								)}
+								onDraftChange={(next) => {
+									titleDraft.current = next;
+								}}
+								onSave={(title) => actions.updateArticle(article.id, { title })}
+							/>
+						) : (
+							<p className={cn(TITLE_CLASS, "py-2", !article.title && "text-muted-foreground")}>
+								{article.title || "Untitled"}
+							</p>
+						)}
 						{view.kind === "version" ? (
 							<ArticleVersionView articleId={article.id} version={view.version} />
+						) : view.kind === "review" ? (
+							reviewDoc && draft.draft?.publishedContent ? (
+								<DiffViewer
+									parentDoc={draft.draft.publishedContent as NodeJSON}
+									currentDoc={reviewDoc}
+									className="text-sm"
+								/>
+							) : reviewDoc ? (
+								<Editor
+									key={`review-${articleId}`}
+									defaultContent={reviewDoc}
+									readonly={true}
+									hideBlockHandle={true}
+								/>
+							) : null
 						) : view.kind === "live" ? (
 							draft.draft?.publishedContent ? (
 								<Editor
@@ -846,29 +952,20 @@ function ArticlePage({
 										</AlertDescription>
 									</Alert>
 								)}
-								{changesDoc && draft.draft?.publishedContent && (
-									<DiffViewer
-										parentDoc={draft.draft.publishedContent as NodeJSON}
-										currentDoc={changesDoc}
-										className="text-sm"
-									/>
-								)}
 								{draft.loadError ? (
 									<p className="text-xs text-muted-foreground">{draft.loadError}</p>
 								) : draft.editorContent ? (
-									<div className={cn(changesDoc && "hidden")}>
-										<Editor
-											key={`${articleId}-${draft.editorVersion}`}
-											defaultContent={draft.editorContent}
-											readonly={!editable}
-											firstLinePlaceholder="Write something, or press / for blocks"
-											categories={categories}
-											hideBlockHandle={true}
-											onChange={draft.onChange}
-											onMenuOpenChange={draft.onMenuOpenChange}
-											onBlur={draft.flush}
-										/>
-									</div>
+									<Editor
+										key={`${articleId}-${draft.editorVersion}`}
+										defaultContent={draft.editorContent}
+										readonly={!editable}
+										firstLinePlaceholder="Write something, or press / for blocks"
+										categories={categories}
+										hideBlockHandle={true}
+										onChange={draft.onChange}
+										onMenuOpenChange={draft.onMenuOpenChange}
+										onBlur={draft.flush}
+									/>
 								) : (
 									<div className="h-24 animate-pulse rounded-lg bg-muted/40" />
 								)}
