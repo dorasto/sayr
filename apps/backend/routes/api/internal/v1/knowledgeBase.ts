@@ -8,8 +8,10 @@ import {
 	deleteKbCollection,
 	deleteKbTag,
 	discardBlankKbArticle,
+	discardKbArticleDraft,
 	getKbAdminArticle,
 	getKbAdminArticles,
+	getKbArticleDraft,
 	getKbCollection,
 	getKbUsage,
 	isKbSlugTaken,
@@ -22,6 +24,7 @@ import {
 	nextKbPosition,
 	reorderKbArticles,
 	reorderKbCollections,
+	saveKbArticleDraft,
 	schema,
 	setKbArticleTags,
 	updateKbArticle,
@@ -51,6 +54,7 @@ import { traceOrgPermissionCheck } from "@/util";
  *  - article visibility: knowledgeBase.publishDrafts as well, since it changes what's public
  *  - deleting an article: knowledgeBase.manageCollections
  *  - tags (create, edit, delete): knowledgeBase.manageTags; setting an article's tags: knowledgeBase.editDrafts
+ *  - drafts (read: any member; save, discard: knowledgeBase.editDrafts)
  */
 
 export const apiRouteAdminKnowledgeBase = new Hono<AppEnv>();
@@ -701,4 +705,116 @@ apiRouteAdminKnowledgeBase.post("/article/tags", async (c) => {
 	const row = await getKbAdminArticle(orgId, articleId);
 	if (row) broadcast(orgId, sseClientId, "UPDATE_KB_ARTICLES", [row]);
 	return c.json({ success: true, data: row });
+});
+
+// ─── Drafts (SAY-122) ────────────────────────────────────────────────────────
+
+/** Drafts larger than this are rejected; the editor never gets near it in normal use. */
+const MAX_DRAFT_BYTES = 2_000_000;
+
+apiRouteAdminKnowledgeBase.get("/article/:articleId/draft", async (c) => {
+	const session = c.get("session");
+	const orgId = c.req.query("org_id") ?? "";
+	if (!orgId || !(await isOrganizationMember(orgId, session?.userId ?? ""))) {
+		return c.json(denied("view this knowledge base"), 401);
+	}
+	const draft = await getKbArticleDraft(orgId, c.req.param("articleId"));
+	if (!draft) return c.json({ success: false, error: "Article not found" }, 404);
+	return c.json({ success: true, data: draft });
+});
+
+/**
+ * Saves the shared draft. `base_revision` is the revision the editor started from; if someone saved since, nothing
+ * is written and the reply is a 409 with their draft, so the editor can ask what to keep.
+ */
+apiRouteAdminKnowledgeBase.post("/article/draft/save", async (c) => {
+	const recordWideError = c.get("recordWideError");
+	const session = c.get("session");
+	const userId = session?.userId || "";
+	const {
+		org_id: orgId,
+		sseClientId,
+		article_id: articleId,
+		content,
+		base_revision: baseRevision,
+	} = await c.req.json();
+
+	if (!(await traceOrgPermissionCheck(userId, orgId, "knowledgeBase.editDrafts"))) {
+		return c.json(denied("edit articles"), 401);
+	}
+	if (!content || typeof content !== "object" || content.type !== "doc" || typeof baseRevision !== "number") {
+		return c.json({ success: false, error: "Invalid draft" }, 400);
+	}
+	if (JSON.stringify(content).length > MAX_DRAFT_BYTES) {
+		return c.json({ success: false, error: "This article is too large to save." }, 413);
+	}
+	const current = await db.query.kbArticle.findFirst({
+		where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)),
+		columns: { id: true, visible: true },
+		with: { collection: { columns: { visible: true } }, draft: { columns: { content: true } } },
+	});
+	if (!current) return c.json({ success: false, error: "Article not found" }, 404);
+	const blocked = await planCheck(orgId, {
+		type: "editArticle",
+		visibility: current.visible,
+		collectionVisibility: current.collection.visible,
+	});
+	if (blocked) return c.json({ success: false, ...blocked }, 403);
+
+	try {
+		const result = await saveKbArticleDraft(orgId, articleId, content, baseRevision, userId || null);
+		if (!result.ok) {
+			if (result.reason === "not_found") return c.json({ success: false, error: "Article not found" }, 404);
+			return c.json(
+				{
+					success: false,
+					reason: "conflict",
+					error: "Someone else saved this draft since you loaded it.",
+					data: result.draft,
+				},
+				409
+			);
+		}
+		const { draft } = result;
+		broadcast(orgId, sseClientId, "UPDATE_KB_DRAFT", {
+			articleId,
+			content: draft.content,
+			revision: draft.revision,
+			updatedBy: draft.updatedBy,
+			updatedAt: draft.updatedAt,
+		});
+		await broadcastArticles(orgId, [articleId], sseClientId);
+		return c.json({ success: true, data: { revision: draft.revision, updatedAt: draft.updatedAt } });
+	} catch (err) {
+		await recordWideError({
+			name: "kb.draft.save.failed",
+			error: err,
+			code: "KB_DRAFT_SAVE_FAILED",
+			message: "Failed to save knowledge base draft",
+			contextData: { orgId, articleId },
+		});
+		return c.json({ success: false, error: "Failed to save draft" }, 500);
+	}
+});
+
+/** Throws away unpublished edits: the draft goes back to the published content. */
+apiRouteAdminKnowledgeBase.post("/article/draft/discard", async (c) => {
+	const session = c.get("session");
+	const userId = session?.userId || "";
+	const { org_id: orgId, sseClientId, article_id: articleId } = await c.req.json();
+
+	if (!(await traceOrgPermissionCheck(userId, orgId, "knowledgeBase.editDrafts"))) {
+		return c.json(denied("edit articles"), 401);
+	}
+	const draft = await discardKbArticleDraft(orgId, articleId, userId || null);
+	if (!draft) return c.json({ success: false, error: "This article hasn't been published yet." }, 400);
+	broadcast(orgId, sseClientId, "UPDATE_KB_DRAFT", {
+		articleId,
+		content: draft.content,
+		revision: draft.revision,
+		updatedBy: draft.updatedBy,
+		updatedAt: draft.updatedAt,
+	});
+	await broadcastArticles(orgId, [articleId], sseClientId);
+	return c.json({ success: true, data: { content: draft.content, revision: draft.revision } });
 });

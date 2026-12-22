@@ -510,6 +510,53 @@ export async function saveKbArticleDraft(
 	return current ? { ok: false, reason: "conflict", draft: current } : { ok: false, reason: "not_found" };
 }
 
+/** The shared draft plus what's needed to compare it with the live article. Admin only. */
+export async function getKbArticleDraft(orgId: string, articleId: string) {
+	const article = await db.query.kbArticle.findFirst({
+		where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)),
+		columns: { id: true, publishedContent: true, publishedAt: true, publishedVersion: true },
+		with: { draft: true },
+	});
+	if (!article?.draft) return null;
+	return {
+		articleId: article.id,
+		content: article.draft.content,
+		revision: article.draft.revision,
+		updatedBy: article.draft.updatedBy,
+		updatedAt: article.draft.updatedAt,
+		publishedContent: article.publishedContent,
+		publishedAt: article.publishedAt,
+		publishedVersion: article.publishedVersion,
+	};
+}
+
+export type KbArticleDraftView = NonNullable<Awaited<ReturnType<typeof getKbArticleDraft>>>;
+
+/**
+ * Throws away unpublished edits: the draft goes back to the published content. Returns null when the article has
+ * never been published (there's nothing to go back to).
+ */
+export async function discardKbArticleDraft(orgId: string, articleId: string, userId: string | null) {
+	return db.transaction(async (tx) => {
+		const article = await tx.query.kbArticle.findFirst({
+			where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)),
+			columns: { publishedContent: true },
+		});
+		if (!article?.publishedContent) return null;
+		const [draft] = await tx
+			.update(schema.kbArticleDraft)
+			.set({
+				content: article.publishedContent,
+				revision: sql`${schema.kbArticleDraft.revision} + 1`,
+				updatedBy: userId,
+				updatedAt: new Date(),
+			})
+			.where(eq(schema.kbArticleDraft.articleId, articleId))
+			.returning();
+		return draft ?? null;
+	});
+}
+
 /** Publishes the current draft: copies it to the article and records a new version. */
 export async function publishKbArticle(orgId: string, articleId: string, userId: string | null) {
 	return db.transaction(async (tx) => {
