@@ -26,7 +26,6 @@ export {
 	type NumericPlanResource,
 	SELF_HOSTED_LIMITS,
 } from "./capabilities";
-
 export {
 	_resetEditionCache,
 	getEdition,
@@ -36,6 +35,14 @@ export {
 	isEnterprise,
 	isSelfHosted,
 } from "./edition";
+export {
+	checkKbWrite,
+	checkKnowledgeBaseWrite,
+	type KbUsage,
+	type KbWriteAction,
+	type KbWriteDenial,
+	type KbWriteResult,
+} from "./knowledge-base";
 export type {
 	CloudPlan,
 	Edition,

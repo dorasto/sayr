@@ -19,8 +19,14 @@ export interface PlanLimits {
 	issueTemplates: number | null;
 	teams: number | null;
 	releases: number | null;
+	/** Knowledge base collections, public and private. */
+	kbCollections: number | null;
+	/** Knowledge base articles across all collections, published or not. */
+	kbArticles: number | null;
 	/** Whether AI features are available for this organization's plan. */
 	aiEnabled: boolean;
+	/** Whether knowledge base collections and articles can be private. */
+	kbPrivateContent: boolean;
 }
 
 /**

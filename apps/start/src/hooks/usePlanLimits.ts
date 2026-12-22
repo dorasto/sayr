@@ -4,6 +4,7 @@ import {
 	getLimitsForEdition,
 	getResourceLimitMessage,
 	isOverLimit,
+	type NumericPlanResource,
 	type PlanLimits,
 } from "@repo/edition";
 import { useLayoutOrganization } from "@/contexts/ContextOrg";
@@ -13,10 +14,10 @@ type PlanLimitsReturn = {
 	isCloud: boolean;
 	plan: string | null;
 	limits: PlanLimits;
-	counts: Record<keyof PlanLimits, number>;
-	canCreateResource: (resource: keyof PlanLimits) => boolean;
-	isOverLimit: (resource: keyof PlanLimits) => boolean;
-	getLimitMessage: (resource: keyof PlanLimits) => string;
+	counts: Record<NumericPlanResource, number>;
+	canCreateResource: (resource: NumericPlanResource) => boolean;
+	isOverLimit: (resource: NumericPlanResource) => boolean;
+	getLimitMessage: (resource: NumericPlanResource) => string;
 };
 
 /**
@@ -29,17 +30,22 @@ function buildPlanLimits(data: {
 	viewCount: number;
 	issueTemplateCount: number;
 	releaseCount: number;
+	/** Knowledge base usage; pass it wherever kbCollections/kbArticles are checked (SAY-120). */
+	kbCollectionCount?: number;
+	kbArticleCount?: number;
 }): PlanLimitsReturn {
 	const edition = (import.meta.env.VITE_SAYR_EDITION ?? "community") as Edition;
 	const limits = getLimitsForEdition(edition, data.plan);
 	const isCloudEdition = edition === "cloud";
 
-	const counts: Record<keyof PlanLimits, number> = {
+	const counts: Record<NumericPlanResource, number> = {
 		members: data.memberCount,
 		savedViews: data.viewCount,
 		issueTemplates: data.issueTemplateCount,
 		teams: 0,
 		releases: data.releaseCount,
+		kbCollections: data.kbCollectionCount ?? 0,
+		kbArticles: data.kbArticleCount ?? 0,
 	};
 
 	return {
@@ -48,9 +54,9 @@ function buildPlanLimits(data: {
 		plan: data.plan,
 		limits,
 		counts,
-		canCreateResource: (resource: keyof PlanLimits) => canCreate(edition, resource, counts[resource], data.plan),
-		isOverLimit: (resource: keyof PlanLimits) => isOverLimit(edition, resource, counts[resource], data.plan),
-		getLimitMessage: (resource: keyof PlanLimits) => getResourceLimitMessage(edition, resource, data.plan),
+		canCreateResource: (resource: NumericPlanResource) => canCreate(edition, resource, counts[resource], data.plan),
+		isOverLimit: (resource: NumericPlanResource) => isOverLimit(edition, resource, counts[resource], data.plan),
+		getLimitMessage: (resource: NumericPlanResource) => getResourceLimitMessage(edition, resource, data.plan),
 	};
 }
 
@@ -87,6 +93,9 @@ export function usePlanLimitsFromData(data: {
 	viewCount: number;
 	issueTemplateCount: number;
 	releaseCount: number;
+	/** Knowledge base usage; pass it wherever kbCollections/kbArticles are checked (SAY-120). */
+	kbCollectionCount?: number;
+	kbArticleCount?: number;
 }): PlanLimitsReturn {
 	return buildPlanLimits(data);
 }
