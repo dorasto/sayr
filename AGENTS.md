@@ -342,7 +342,7 @@ Configuration for the [mattpocock/skills](https://github.com/mattpocock/skills) 
 
 ### Issue tracker
 
-Tasks live on Sayr itself — the `platform` org at <https://platform.sayr.io>. Read them with the Sayr MCP or the `sayr` CLI (`read-tasks` skill). **Keep the task you're working on up to date**: status as work progresses, and a short comment at each meaningful event (started, PR opened, decision, blocker, merged), with nothing a reader can't use. Public comments are user-facing; anything dev-heavy is an `internal` comment. Ask before creating/deleting tasks or publishing releases, and never write to the GitHub mirror. See `docs/agents/issue-tracker.md`.
+Tasks live on Sayr itself — the `platform` org at <https://platform.sayr.io>. Read them with the Sayr MCP or the `sayr` CLI (`read-tasks` skill). **Keep the task you're working on up to date**: status as work progresses, and a short comment for things GitHub won't show (decision, blocker, deferral), with nothing a reader can't use. A PR that references the task links itself and closes the task on merge, so don't comment "PR opened/merged" or close it yourself. Public comments are user-facing; anything dev-heavy is an `internal` comment. Ask before creating/deleting tasks or publishing releases, and never write to the GitHub mirror. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

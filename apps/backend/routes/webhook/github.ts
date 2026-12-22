@@ -1,6 +1,7 @@
 import { db, schema } from "@repo/database";
 import { createTraceAsync, getTraceContext } from "@repo/opentelemetry/trace";
 import { enqueue } from "@repo/queue";
+import { extractTaskReferences, taskKeyFromBranch } from "@repo/util/github/task-references";
 import { verifySignature } from "@repo/util/github/verify";
 import { and, eq, or } from "drizzle-orm";
 import { Hono } from "hono";
@@ -116,6 +117,7 @@ async function handleContentEvents(
 					eq(schema.githubRepository.repoId, repoId),
 					eq(schema.githubRepository.enabled, true)
 				),
+				with: { organization: { columns: { shortId: true } } },
 			}),
 		{
 			description: "Checking if repository is linked",
@@ -125,6 +127,9 @@ async function handleContentEvents(
 
 	if (!linked) return;
 
+	// Task keys are only read with the prefix of the org this repository is connected to, so a
+	// GitHub org shared by several Sayr orgs routes each repo's references to its own org.
+	const orgShortId = linked.organization?.shortId ?? null;
 	const traceContext = getTraceContext();
 
 	switch (event) {
@@ -177,7 +182,7 @@ async function handleContentEvents(
 				const message = commit.message?.trim();
 				if (!message) continue;
 
-				const keywordMatches = extractSayrKeywords(message);
+				const keywordMatches = extractTaskReferences(message, orgShortId);
 
 				// If branch is linked to a task, force-add a match for it
 				if (branchTaskShortId != null) {
@@ -222,7 +227,7 @@ async function handleContentEvents(
 				// second, duplicate task for it.
 				if (issueBody.includes(SAYR_TASK_LINK_MARKER_PREFIX)) return;
 
-				const keywordMatches = extractSayrKeywords(issueBody);
+				const keywordMatches = extractTaskReferences(issueBody, orgShortId);
 
 				// ---------------------------
 				// CASE 1: KEYWORDS → link to the existing task they reference,
@@ -359,7 +364,7 @@ async function handleContentEvents(
 				// the marker does. See SAYR_COMMENT_SYNC_MARKER for why.
 				if (body.includes(SAYR_COMMENT_SYNC_MARKER)) return;
 
-				const keywordMatches = extractSayrKeywords(body);
+				const keywordMatches = extractTaskReferences(body, orgShortId);
 
 				// ---------------------------
 				// CASE 1: KEYWORDS → automation
@@ -460,46 +465,27 @@ async function handleContentEvents(
 			const type = payload.ref_type;
 			if (type === "branch") {
 				const branch = payload.ref;
-				const sayrRepositoryTable = await db.query.githubRepository.findFirst({
-					where: eq(schema.githubRepository.repoId, repoId),
-					with: {
-						organization: {
-							columns: {
-								shortId: true,
-							},
+				// e.g. "SAY-16", "say16", "feature/SAY_16-foo"
+				const branchTaskKey = taskKeyFromBranch(branch, orgShortId);
+				if (branchTaskKey != null) {
+					await enqueue("github", {
+						type: "branch_create",
+						traceContext,
+						payload: {
+							linkedId: linked.id,
+							organizationId: linked.organizationId,
+
+							owner: repository.owner.login,
+							repo: repository.name,
+							repoId: repository.id,
+							repo_private: repository.private,
+							branch: branch,
+
+							userId: payload.sender?.id,
+							author,
+							taskKey: branchTaskKey,
 						},
-					},
-				});
-				// Try to pull a task key from the branch name, e.g. "sayr16", "sayr-16"
-				const branchPrefix = sayrRepositoryTable?.organization?.shortId ?? "SAY"; // fallback if needed
-				console.log("🚀 ~ handleContentEvents ~ branchPrefix:", branchPrefix);
-				const escapedPrefix = branchPrefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-				// Matches: PREFIX16, PREFIX-16, PREFIX_16 anywhere in branch path
-				// e.g. "feature/SAY16-foo", "bugfix/XXX-42"
-				const prefixRegex = new RegExp(String.raw`(?:^|[\/\-_])(${escapedPrefix})[\-_]?(\d+)\b`, "i");
-				const branchMatch = branch.match(prefixRegex);
-				if (branchMatch) {
-					const branchTaskKey = Number(branchMatch[2]);
-					if (!Number.isNaN(branchTaskKey)) {
-						await enqueue("github", {
-							type: "branch_create",
-							traceContext,
-							payload: {
-								linkedId: linked.id,
-								organizationId: linked.organizationId,
-
-								owner: repository.owner.login,
-								repo: repository.name,
-								repoId: repository.id,
-								repo_private: repository.private,
-								branch: branch,
-
-								userId: payload.sender?.id,
-								author,
-								taskKey: branchTaskKey,
-							},
-						});
-					}
+					});
 				}
 			}
 			break;
@@ -510,45 +496,27 @@ async function handleContentEvents(
 			const type = payload.ref_type;
 			if (type === "branch") {
 				const branch = payload.ref;
-				const sayrRepositoryTable = await db.query.githubRepository.findFirst({
-					where: eq(schema.githubRepository.repoId, repoId),
-					with: {
-						organization: {
-							columns: {
-								shortId: true,
-							},
+				// e.g. "SAY-16", "say16", "feature/SAY_16-foo"
+				const branchTaskKey = taskKeyFromBranch(branch, orgShortId);
+				if (branchTaskKey != null) {
+					await enqueue("github", {
+						type: "branch_delete",
+						traceContext,
+						payload: {
+							linkedId: linked.id,
+							organizationId: linked.organizationId,
+
+							owner: repository.owner.login,
+							repo: repository.name,
+							repoId: repository.id,
+							repo_private: repository.private,
+							branch: branch,
+
+							userId: payload.sender?.id,
+							author,
+							taskKey: branchTaskKey,
 						},
-					},
-				});
-				// Try to pull a task key from the branch name, e.g. "sayr16", "sayr-16"
-				const branchPrefix = sayrRepositoryTable?.organization?.shortId ?? "SAY"; // fallback if needed
-				const escapedPrefix = branchPrefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-				// Matches: PREFIX16, PREFIX-16, PREFIX_16 anywhere in branch path
-				// e.g. "feature/SAY16-foo", "bugfix/XXX-42"
-				const prefixRegex = new RegExp(String.raw`(?:^|[\/\-_])(${escapedPrefix})[\-_]?(\d+)\b`, "i");
-				const branchMatch = branch.match(prefixRegex);
-				if (branchMatch) {
-					const branchTaskKey = Number(branchMatch[2]);
-					if (!Number.isNaN(branchTaskKey)) {
-						await enqueue("github", {
-							type: "branch_delete",
-							traceContext,
-							payload: {
-								linkedId: linked.id,
-								organizationId: linked.organizationId,
-
-								owner: repository.owner.login,
-								repo: repository.name,
-								repoId: repository.id,
-								repo_private: repository.private,
-								branch: branch,
-
-								userId: payload.sender?.id,
-								author,
-								taskKey: branchTaskKey,
-							},
-						});
-					}
+					});
 				}
 			}
 			break;
@@ -574,7 +542,7 @@ async function handleContentEvents(
 			if (author.endsWith("[bot]")) return;
 
 			// Extract keywords from title + body
-			const keywordMatches = extractSayrKeywords(`${prTitle}\n${prBody}`);
+			const keywordMatches = extractTaskReferences(`${prTitle}\n${prBody}`, orgShortId);
 
 			// ----------------------------------------
 			// 1️⃣ PR OPENED / REOPENED
@@ -677,37 +645,4 @@ async function handleContentEvents(
 		default:
 			break;
 	}
-}
-
-export type KeywordMatch = {
-	keyword: string;
-	taskKey: number;
-};
-
-// ✅ Supports: "Ref 10", "Ref #10", "Fixes SA-123", "Sayr 42"
-export function extractSayrKeywords(text: string): KeywordMatch[] {
-	if (!text) return [];
-
-	// Only match digits for the second capture group.
-	// Will handle "Fixes 10", "Ref #15", "Sayr 42" etc.
-	const regex = /\b(?:(Fixes|Fixed|Closes|Closed|Resolves|Resolved|Blocked by|Ref|Sayr)[\s:#-]*)#?(\d+)\b/gi;
-
-	const matches: KeywordMatch[] = [];
-
-	for (;;) {
-		const result = regex.exec(text);
-		if (result === null) break;
-
-		const taskKey = Number(result[2]); // force numeric
-
-		// Skip invalid conversions (NaN guard)
-		if (Number.isNaN(taskKey)) continue;
-
-		matches.push({
-			keyword: result[1] ?? "",
-			taskKey,
-		});
-	}
-
-	return matches;
 }

@@ -133,6 +133,38 @@
 			]
 		},
 		{
+			"name": "Knowledge base",
+			"features": [
+				{
+					"name": "Collections",
+					"tiers": {
+						"free": "1 collection",
+						"pro": "Unlimited collections",
+						"enterprise": "Unlimited collections",
+						"self-hosted": "Unlimited collections"
+					}
+				},
+				{
+					"name": "Articles",
+					"tiers": {
+						"free": "Up to 3 articles",
+						"pro": "Unlimited articles",
+						"enterprise": "Unlimited articles",
+						"self-hosted": "Unlimited articles"
+					}
+				},
+				{
+					"name": "Private collections & articles",
+					"tiers": {
+						"free": false,
+						"pro": true,
+						"enterprise": true,
+						"self-hosted": true
+					}
+				}
+			]
+		},
+		{
 			"name": "Collaboration",
 			"features": [
 				{

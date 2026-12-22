@@ -3,10 +3,10 @@ import { db, schema } from "@repo/database";
 import { createTraceAsync } from "@repo/opentelemetry/trace";
 import type { JobGroups } from "@repo/queue";
 import { getInstallationToken } from "@repo/util/github/auth";
+import { extractTaskReferences } from "@repo/util/github/task-references";
 import { and, eq, inArray } from "drizzle-orm";
 import { postSayrComment } from "./comment";
 import { handleBlockKeyword, handleCloseKeyword, handleLinkKeyword, type KeywordContext } from "./keywordActions";
-import { extractSayrKeywords } from "./keywords";
 
 export async function handleSayrKeywordParse(job: JobGroups["github"] & { type: "sayr_keyword_parse" }) {
 	const traceAsync = createTraceAsync();
@@ -17,7 +17,12 @@ export async function handleSayrKeywordParse(job: JobGroups["github"] & { type: 
 		return;
 	}
 
-	const matches = await traceAsync("github.keyword.extract", async () => extractSayrKeywords(text), {
+	const org = await db.query.organization.findFirst({
+		where: eq(schema.organization.id, organizationId),
+		columns: { shortId: true },
+	});
+
+	const matches = await traceAsync("github.keyword.extract", async () => extractTaskReferences(text, org?.shortId), {
 		description: "Extracting Sayr keywords from text",
 		data: { repo, number, eventType },
 		onSuccess: (result) => ({

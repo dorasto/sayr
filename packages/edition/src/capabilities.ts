@@ -66,7 +66,10 @@ export const CLOUD_PLAN_LIMITS: Record<string, PlanLimits> = {
 		issueTemplates: 3,
 		teams: 1,
 		releases: 0,
+		kbCollections: 1,
+		kbArticles: 3,
 		aiEnabled: false,
+		kbPrivateContent: false,
 	},
 	pro: {
 		members: 1000,
@@ -74,7 +77,10 @@ export const CLOUD_PLAN_LIMITS: Record<string, PlanLimits> = {
 		issueTemplates: null,
 		teams: null,
 		releases: null,
+		kbCollections: null,
+		kbArticles: null,
 		aiEnabled: true,
+		kbPrivateContent: true,
 	},
 };
 
@@ -88,7 +94,10 @@ export const SELF_HOSTED_LIMITS: PlanLimits = {
 	issueTemplates: null,
 	teams: null,
 	releases: null,
+	kbCollections: null,
+	kbArticles: null,
 	aiEnabled: true,
+	kbPrivateContent: true,
 };
 
 export const FREE_LIMITS: PlanLimits = {
@@ -97,7 +106,10 @@ export const FREE_LIMITS: PlanLimits = {
 	issueTemplates: 3,
 	teams: 1,
 	releases: 0,
+	kbCollections: 1,
+	kbArticles: 3,
 	aiEnabled: false,
+	kbPrivateContent: false,
 };
 
 /**
@@ -128,11 +140,14 @@ export function getMcpRateLimitPerMinute(
 // ---------------------------------------------------------------------------
 
 /**
- * Numeric resource fields in PlanLimits (excludes boolean flags like aiEnabled).
+ * Numeric resource fields in PlanLimits (excludes boolean flags like aiEnabled and kbPrivateContent).
  * Used to constrain the generic count-based helpers so they don't accidentally
  * receive a boolean field.
  */
-export type NumericPlanResource = Exclude<keyof PlanLimits, "aiEnabled">;
+export type NumericPlanResource = Exclude<
+	keyof PlanLimits,
+	"aiEnabled" | "kbPrivateContent"
+>;
 
 /**
  * Get the effective resource limits for an organization given a known edition.
@@ -318,5 +333,9 @@ export function formatResourceName(resource: NumericPlanResource): string {
 			return "Teams";
 		case "releases":
 			return "Releases";
+		case "kbCollections":
+			return "Knowledge base collections";
+		case "kbArticles":
+			return "Knowledge base articles";
 	}
 }

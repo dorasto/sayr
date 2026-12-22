@@ -14,10 +14,16 @@ issues in either direction.
 Agents can write to the tracker through the Sayr MCP (`create_comment`, `update_task`, …) or the
 logged-in `sayr` CLI. While working on a task:
 
-- **Status:** move it to `in-progress` when you start and `done` when its work is merged.
-- **Comments:** post when something a reader would care about happens: work started on a branch,
-  a PR opened, a decision made, a blocker hit, the work merged. One short comment per event. Don't
-  narrate every step, restate the task description, or post anything a reader can't act on.
+- **Status:** move it to `in-progress` when you start. Don't close it yourself if the PR is linked
+  (see below): the GitHub integration does that.
+- **Let GitHub do the linking:** a PR whose title or body references the task (`Ref 118`), or a
+  commit pushed straight to a release branch with the reference, shows up on the task's timeline
+  automatically, and **merging a linked PR marks the task done**. So don't post "PR opened" /
+  "merged" comments or set `done` after a linked merge; check the task's timeline shows the PR
+  instead. Only step in when the link is missing (then add the reference, or update the task by hand).
+- **Comments:** post when something a reader would care about happens that GitHub won't show: a
+  decision made, a blocker hit, something deferred to another task. One short comment per event.
+  Don't narrate every step, restate the task description, or post anything a reader can't act on.
 - **Public vs internal:** comments are public by default, and public tasks are read by people
   outside the team. Anything dev-heavy (file paths, schema/table names, implementation detail,
   type-check output, branch internals) goes in an **`internal`** comment (`visibility: "internal"`).

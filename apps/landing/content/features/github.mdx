@@ -10,24 +10,23 @@ You can connect multiple GitHub organisations to a single Sayr organisation, and
 
 ## Task references in code
 
-Reference Sayr tasks anywhere in your Git workflow using the task's short ID (e.g. `SAY-188`):
+Reference Sayr tasks anywhere in your Git workflow using the task's key (e.g. `SAY-188`):
 
-- **Commit messages** — `git commit -m "Ref SAY-188: add dark mode tokens"`
-- **Pull request titles** — `Fix auth regression (SAY-201)`
-- **Pull request bodies** — reference or close tasks inline
-- **GitHub issue bodies** — link to existing Sayr tasks
+- **Branch names**: `feature/SAY-188-dark-mode`
+- **Commit messages**: `git commit -m "Add dark mode tokens (SAY-188)"`
+- **Pull request titles**: `Fix auth regression (SAY-201)`
+- **Pull request descriptions**: `Ref SAY-201`
+- **GitHub issues and comments**: link to existing Sayr tasks
 
-These references are picked up automatically and appear in the task's timeline, giving your team full traceability from requirement to merged code.
+These references appear in the task's timeline, so your team can follow a task from request to merged code. Only keys with your organization's prefix count, so a GitHub organization shared with other Sayr organizations stays separate.
 
-## Closing tasks with keywords
+## Closing tasks
 
-Use closing keywords in commits or PRs and Sayr will automatically update the task status to **Done** when the code lands:
+Merging a pull request that's linked to a task marks the task as **Done**. In GitHub issues and comments, closing keywords do the same:
 
 ```
 Fixes SAY-188
-Fixed SAY-188
 Closes SAY-201
-Closed SAY-201
 Resolves SAY-205
 ```
 
@@ -43,7 +42,7 @@ Sayr tracks the full lifecycle of PRs linked to a task:
 
 - **Opened** — PR is created, appears in the task timeline
 - **New commits pushed** — synchronised event logged
-- **Merged** — task status updated to Done (if closing keyword used)
+- **Merged** — task status updated to Done
 - **Closed without merge** — logged, task status unchanged
 
 ## Issue syncing

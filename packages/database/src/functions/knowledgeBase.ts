@@ -26,6 +26,27 @@ export function kbArticlePublicWhere(): SQL {
 	) as SQL;
 }
 
+// ─── Plan usage ──────────────────────────────────────────────────────────────
+
+/**
+ * Collections and articles an organization has (private and unpublished included), for the plan limit check
+ * `checkKnowledgeBaseWrite` from `@repo/edition` (SAY-119). Pass `executor` to count inside the transaction that
+ * does the write.
+ */
+export async function getKbUsage(orgId: string, executor: Executor = db) {
+	const [[collections], [articles]] = await Promise.all([
+		executor
+			.select({ count: sql<number>`count(*)::int` })
+			.from(schema.kbCollection)
+			.where(eq(schema.kbCollection.organizationId, orgId)),
+		executor
+			.select({ count: sql<number>`count(*)::int` })
+			.from(schema.kbArticle)
+			.where(eq(schema.kbArticle.organizationId, orgId)),
+	]);
+	return { collections: collections?.count ?? 0, articles: articles?.count ?? 0 };
+}
+
 // ─── Collections ─────────────────────────────────────────────────────────────
 
 export async function listKbCollections(orgId: string, opts: { publicOnly?: boolean } = {}) {
