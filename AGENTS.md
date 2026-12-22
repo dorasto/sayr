@@ -315,6 +315,15 @@ pnpm dlx shadcn@latest add <component-name>
 
 ## Search before you build
 
+### Reuse-first rules (strict)
+
+These exist because agents have built parallel versions of existing infrastructure here (a second user lookup, a copy of the file-delete ownership rules, a raw-SQL scan, a hand-rolled presence registry with its own timer), all in one change. Read the `reuse-first` skill for the map of where each concern already lives.
+
+1. **Name what you reused.** For every new route, DB function, hook or helper, tell the user which existing function/route/component it builds on, or say explicitly that you searched and found nothing.
+2. **Ask before adding infrastructure.** Module-level runtime state or timers in the backend, raw SQL where the drizzle query builder works, new SSE channels, new storage paths, new background jobs, or new auth/permission mechanisms all need the user's OK first, with a one-line design that names the existing pieces it builds on.
+3. **Call security logic, never copy it.** Permission checks, plan checks, file ownership and storage-key rules must be called. If they're trapped in a route handler, extract them into a shared function and use it from both places (and say so).
+4. **Don't move where something happens.** If a flow already runs through a shared client helper (uploads, file deletion, toasts), use it; moving it server-side, or the reverse, is an architecture decision for the user.
+
 Before adding a new type, function, component, or utility anywhere in this repo: **search for an existing one first.** Grep the target package/app for a similarly-named or similarly-purposed symbol before writing a new one; check `packages/util`, `packages/ui`, and the relevant skill below for shared helpers before hand-rolling logic. If you're fairly sure nothing existing covers your case, say so explicitly rather than silently adding something new. Concrete example from this repo's own history: the org-prefixed task-key format (`SAY-123`) already existed as an inline template literal on the "copy branch name" button before a shared `formatTaskKey()` helper was extracted into `@repo/util` and reused everywhere else the same format was needed — check for that kind of one-off-that-should-be-shared before duplicating a format/convention across files.
 
 ## Skills Directory
@@ -334,6 +343,7 @@ Before adding a new type, function, component, or utility anywhere in this repo:
 | `document-feature/` | Writing user-facing docs for `apps/landing`'s Fumadocs site — frontmatter, `meta.json` page ordering, new folders/tabs, internal links |
 | `update-pr/` | Generating a PR title/description from the diff |
 | `agent-docs-maintenance/` | Checking `AGENTS.md`/skills for staleness, writing a new skill, updating an existing one |
+| `reuse-first/` | **Check before writing any route, DB function, realtime code, file handling, user lookup or infrastructure** — where Sayr already implements each concern, and the rules for when you must ask before building something new |
 | `read-tasks/` | Looking up a SAY-<n> / platform.sayr.io task via the `sayr` CLI (`--org platform --json`) instead of a web fetch |
 
 ## Agent skills
@@ -362,8 +372,9 @@ Single-context: one `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agent
 6. **Avoid**: Creating unnecessary files, especially `.md` files, unless requested.
 7. **Type checks**: Only run `pnpm check-types`/`tsc` when requested, not on your own accord — except as a verification step after an edit you're making, where diffing against a pre-edit baseline (not just eyeballing the count) is the reliable way to confirm you introduced zero new errors.
 8. **Builds/lints**: Don't worry about running `pnpm build` on your own accord. Do run Biome format on files you touch (from inside the specific app/package dir — see Code Style above), since there's no repo-wide format pass to catch it later.
-9. **Stay in scope.** Don't add dependencies, abstractions, features, or "while I'm in here" refactors beyond what was asked. If something extra is genuinely needed, say so and ask rather than just doing it.
-10. **No `any`.** If the real type isn't obvious, derive it (`typeof`, `ReturnType<...>`, inference from the schema/query) or ask — don't type around the problem.
+9. **Reuse first.** Follow the reuse-first rules above and the `reuse-first` skill; ask before adding infrastructure.
+10. **Stay in scope.** Don't add dependencies, abstractions, features, or "while I'm in here" refactors beyond what was asked. If something extra is genuinely needed, say so and ask rather than just doing it.
+11. **No `any`.** If the real type isn't obvious, derive it (`typeof`, `ReturnType<...>`, inference from the schema/query) or ask — don't type around the problem.
 
 ## Additional notices
 - If you are aware of any changes that may require an update to our /legal pages, please let this be known. This includes changes to OAuth providers, cookies, managing account information, subprocessors, or any other relevant changes.
