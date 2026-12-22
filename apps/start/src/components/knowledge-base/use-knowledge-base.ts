@@ -20,6 +20,24 @@ async function fetchKnowledgeBase(orgId: string): Promise<KbAdminData> {
 }
 
 /**
+ * How many collections and articles the org has, for usage displays outside the knowledge base (billing). Shares the
+ * knowledge base query, so it's free when the page already loaded it. Takes the org id because settings pages
+ * don't have the org layout context.
+ */
+export function useKnowledgeBaseUsage(orgId: string) {
+	const query = useQuery({
+		queryKey: knowledgeBaseKey(orgId),
+		queryFn: () => fetchKnowledgeBase(orgId),
+		staleTime: 60_000,
+	});
+	return {
+		collections: query.data?.collections.length ?? 0,
+		articles: query.data?.articles.length ?? 0,
+		isLoading: query.isLoading,
+	};
+}
+
+/**
  * The org's knowledge base for the admin (SAY-120): collections, articles without content, and tags, kept live
  * over the `knowledgeBase` SSE room. Shared by the list page and the article page through the query cache, so
  * opening an article from the list doesn't refetch. `update` is a race-free functional write to the cache.
