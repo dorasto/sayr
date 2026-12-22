@@ -140,3 +140,41 @@ export function discardKbArticleAction(orgId: string, articleId: string, sseClie
 		{ keepalive: true }
 	);
 }
+
+// ─── Tags (SAY-121) ──────────────────────────────────────────────────────────
+
+export type KbTagInput = { name: string; color: string; visible: Visibility };
+
+export function createKbTagAction(orgId: string, data: KbTagInput, sseClientId: string) {
+	return request<{ tag: schema.kbTagType; tags: schema.kbTagType[] }>("POST", "/tag/create", {
+		org_id: orgId,
+		sseClientId,
+		...data,
+	});
+}
+
+export function updateKbTagAction(orgId: string, tagId: string, data: Partial<KbTagInput>, sseClientId: string) {
+	return request<{ tag: schema.kbTagType; tags: schema.kbTagType[] }>("PATCH", "/tag/update", {
+		org_id: orgId,
+		sseClientId,
+		tag_id: tagId,
+		...data,
+	});
+}
+
+export function deleteKbTagAction(orgId: string, tagId: string, sseClientId: string) {
+	return request<{ tags: schema.kbTagType[]; articleIds: string[] }>("DELETE", "/tag/delete", {
+		org_id: orgId,
+		sseClientId,
+		tag_id: tagId,
+	});
+}
+
+export function setKbArticleTagsAction(orgId: string, articleId: string, tagIds: string[], sseClientId: string) {
+	return request<KbAdminArticle>("POST", "/article/tags", {
+		org_id: orgId,
+		sseClientId,
+		article_id: articleId,
+		tag_ids: tagIds,
+	});
+}

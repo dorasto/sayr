@@ -76,7 +76,9 @@ describe("status and filters", () => {
 	});
 
 	it("extracts filter values", () => {
-		const [item] = items([article("1", { tags: [{ id: "t1", name: "Setup", color: null }], authorId: "u1" })]);
+		const [item] = items([
+			article("1", { tags: [{ id: "t1", name: "Setup", color: null, visible: "public" }], authorId: "u1" }),
+		]);
 		if (!item) throw new Error("missing item");
 		expect(extractArticleFieldValue(item, "collection")).toBe("a");
 		expect(extractArticleFieldValue(item, "tag")).toEqual(["t1"]);

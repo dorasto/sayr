@@ -19,8 +19,10 @@ import {
 	type KbVisibility,
 } from "@/components/knowledge-base/board/article-board-model";
 import { ARTICLE_STATUS_CONFIG } from "@/components/knowledge-base/board/article-board-row";
+import { KbArticleTags } from "@/components/knowledge-base/kb-article-tags";
 import { useKnowledgeBaseContext } from "@/components/knowledge-base/knowledge-base-context";
 import { DeleteArticleDialog } from "@/components/knowledge-base/knowledge-base-dialogs";
+import { useKbTagActions } from "@/components/knowledge-base/use-kb-tag-actions";
 import { useKnowledgeBaseLiveUpdates } from "@/components/knowledge-base/use-knowledge-base";
 
 function DetailRow({ label, children }: { label: string; children: ReactNode }) {
@@ -96,7 +98,8 @@ function ArticleDetails({
 	article: ArticleItem;
 	onTitleDraftChange: (draft: string) => void;
 }) {
-	const { collections, access, actions } = useKnowledgeBaseContext();
+	const { organization, collections, tags, access, actions } = useKnowledgeBaseContext();
+	const tagActions = useKbTagActions(organization.id);
 	const canEdit = access.canEditArticles && !access.overLimit;
 	const status = getArticleStatus(article);
 	const statusConfig = ARTICLE_STATUS_CONFIG[status];
@@ -204,17 +207,20 @@ function ArticleDetails({
 						</span>
 					</span>
 				</DetailRow>
-				{article.tags.length > 0 && (
-					<DetailRow label="Tags">
-						<span className="flex flex-wrap gap-1">
-							{article.tags.map((tag) => (
-								<span key={tag.id} className="rounded-md border px-1.5 text-xs text-muted-foreground">
-									{tag.name}
-								</span>
-							))}
-						</span>
-					</DetailRow>
-				)}
+				<DetailRow label="Tags">
+					<KbArticleTags
+						article={article}
+						tags={tags}
+						editable={editable}
+						onChange={(tagIds) => void actions.setArticleTags(article.id, tagIds)}
+						onCreate={
+							access.canManageTags
+								? async (name) =>
+										(await tagActions.createTag({ name, color: "#cccccc", visible: "public" }))?.id ?? null
+								: undefined
+						}
+					/>
+				</DetailRow>
 				<DetailRow label="Author">
 					{article.author ? (
 						<span className="flex items-center gap-2">

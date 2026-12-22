@@ -12,6 +12,7 @@ import {
 	moveKbCollectionArticlesAction,
 	reorderKbArticlesAction,
 	reorderKbCollectionsAction,
+	setKbArticleTagsAction,
 	updateKbArticleAction,
 	updateKbCollectionAction,
 } from "@/lib/fetches/knowledge-base";
@@ -145,6 +146,34 @@ function useKnowledgeBaseValue() {
 				upsertArticle(result.data);
 				return result.data;
 			},
+			/** Replaces an article's tags. Optimistic: the chips change at once and roll back if the save fails. */
+			setArticleTags: async (articleId: string, tagIds: string[]) => {
+				const before = articles.find((a) => a.id === articleId);
+				const byId = new Map(kb.data?.tags.map((t) => [t.id, t]) ?? []);
+				setArticles((prev) =>
+					prev.map((a) =>
+						a.id === articleId
+							? {
+									...a,
+									tags: tagIds.flatMap((id) => {
+										const tag = byId.get(id);
+										return tag
+											? [{ id: tag.id, name: tag.name, color: tag.color, visible: tag.visible }]
+											: [];
+									}),
+								}
+							: a
+					)
+				);
+				const result = await setKbArticleTagsAction(orgId, articleId, tagIds, sseClientId);
+				if (!result.success || !result.data) {
+					if (before) setArticles((prev) => prev.map((a) => (a.id === articleId ? before : a)));
+					headlessToast.error({ title: "Couldn't update tags", description: result.error });
+					return false;
+				}
+				upsertArticle(result.data);
+				return true;
+			},
 			/** Silently removes the article if it's still blank and yours (see `discardKbArticleAction`). */
 			discardArticle: async (articleId: string) => {
 				const result = await discardKbArticleAction(orgId, articleId, sseClientId);
@@ -188,7 +217,7 @@ function useKnowledgeBaseValue() {
 				return result.ok;
 			},
 		}),
-		[orgId, sseClientId, collections, articles, setCollections, setArticles, upsertArticle]
+		[orgId, sseClientId, collections, articles, kb.data?.tags, setCollections, setArticles, upsertArticle]
 	);
 
 	return {

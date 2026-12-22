@@ -25,15 +25,11 @@ async function fetchKnowledgeBase(orgId: string): Promise<KbAdminData> {
  * don't have the org layout context.
  */
 export function useKnowledgeBaseUsage(orgId: string) {
-	const query = useQuery({
-		queryKey: knowledgeBaseKey(orgId),
-		queryFn: () => fetchKnowledgeBase(orgId),
-		staleTime: 60_000,
-	});
+	const { data, isLoading } = useKnowledgeBaseCache(orgId);
 	return {
-		collections: query.data?.collections.length ?? 0,
-		articles: query.data?.articles.length ?? 0,
-		isLoading: query.isLoading,
+		collections: data?.collections.length ?? 0,
+		articles: data?.articles.length ?? 0,
+		isLoading,
 	};
 }
 
@@ -44,7 +40,11 @@ export function useKnowledgeBaseUsage(orgId: string) {
  */
 export function useKnowledgeBase() {
 	const { organization } = useLayoutOrganization();
-	const orgId = organization.id;
+	return useKnowledgeBaseCache(organization.id);
+}
+
+/** `useKnowledgeBase` for any org id, for pages outside the org layout (settings). */
+export function useKnowledgeBaseCache(orgId: string) {
 	const queryClient = useQueryClient();
 	const query = useQuery({
 		queryKey: knowledgeBaseKey(orgId),
@@ -68,6 +68,11 @@ export function useKnowledgeBase() {
 			update((prev) => ({ ...prev, articles: updater(prev.articles) })),
 		[update]
 	);
+	const setTags = useCallback(
+		(updater: (prev: schema.kbTagType[]) => schema.kbTagType[]) =>
+			update((prev) => ({ ...prev, tags: updater(prev.tags) })),
+		[update]
+	);
 
 	return {
 		data: query.data,
@@ -76,18 +81,27 @@ export function useKnowledgeBase() {
 		retry: query.refetch,
 		setCollections,
 		setArticles,
+		setTags,
 	};
 }
 
 /** Applies `knowledgeBase` room events to the cache. Mount once per page that shows knowledge base data. */
 export function useKnowledgeBaseLiveUpdates() {
-	const { serverEvents } = useLayoutData();
 	const { organization, setOrganization } = useLayoutOrganization();
-	const { setCollections, setArticles } = useKnowledgeBase();
+	useKnowledgeBaseEvents({ organization, setOrganization });
+}
+
+type SubscriptionOrg = Pick<Parameters<typeof useServerEventsSubscription>[0], "organization" | "setOrganization">;
+
+/** `useKnowledgeBaseLiveUpdates` for any org, for pages outside the org layout (settings). */
+export function useKnowledgeBaseEvents({ organization, setOrganization }: SubscriptionOrg) {
+	const { serverEvents } = useLayoutData();
+	const orgId = organization?.id ?? "";
+	const { setCollections, setArticles, setTags } = useKnowledgeBaseCache(orgId);
 
 	useServerEventsSubscription({
 		serverEvents,
-		orgId: organization.id,
+		orgId,
 		organization,
 		channel: "knowledgeBase",
 		setOrganization,
@@ -97,6 +111,7 @@ export function useKnowledgeBaseLiveUpdates() {
 		UPDATE_KB_COLLECTIONS: (msg) => setCollections(() => msg.data),
 		UPDATE_KB_ARTICLES: (msg) => setArticles((prev) => upsertArticles(prev, msg.data)),
 		DELETE_KB_ARTICLE: (msg) => setArticles((prev) => prev.filter((article) => article.id !== msg.data.id)),
+		UPDATE_KB_TAGS: (msg) => setTags(() => msg.data),
 	};
 	const handleMessage = useWSMessageHandler<ServerEventMessage>(handlers, {});
 	useEffect(() => {
@@ -137,6 +152,7 @@ export function useKnowledgeBaseAccess(usage: { collections: number; articles: n
 			canEditArticles: !!(kb?.manage || kb?.editDrafts),
 			canPublish: !!(kb?.manage || kb?.publishDrafts),
 			canDeleteArticles: !!(kb?.manage || kb?.manageCollections),
+			canManageTags: !!(kb?.manage || kb?.manageTags),
 			createCollection,
 			createArticle,
 		};

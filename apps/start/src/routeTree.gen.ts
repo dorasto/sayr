@@ -68,6 +68,7 @@ import { Route as adminSettingsOrgOrgIdAiIndexRouteImport } from './routes/(admi
 import { Route as adminSettingsOrgOrgIdBillingIndexRouteImport } from './routes/(admin)/settings/org/$orgId/billing/index'
 import { Route as adminSettingsOrgOrgIdCategoriesIndexRouteImport } from './routes/(admin)/settings/org/$orgId/categories/index'
 import { Route as adminSettingsOrgOrgIdConnectionsIndexRouteImport } from './routes/(admin)/settings/org/$orgId/connections/index'
+import { Route as adminSettingsOrgOrgIdKnowledgeBaseIndexRouteImport } from './routes/(admin)/settings/org/$orgId/knowledge-base/index'
 import { Route as adminSettingsOrgOrgIdLabelsIndexRouteImport } from './routes/(admin)/settings/org/$orgId/labels/index'
 import { Route as adminSettingsOrgOrgIdMembersIndexRouteImport } from './routes/(admin)/settings/org/$orgId/members/index'
 import { Route as adminSettingsOrgOrgIdTeamsIndexRouteImport } from './routes/(admin)/settings/org/$orgId/teams/index'
@@ -393,6 +394,12 @@ const adminSettingsOrgOrgIdConnectionsIndexRoute =
     path: '/connections/',
     getParentRoute: () => adminSettingsOrgOrgIdRouteRoute,
   } as any)
+const adminSettingsOrgOrgIdKnowledgeBaseIndexRoute =
+  adminSettingsOrgOrgIdKnowledgeBaseIndexRouteImport.update({
+    id: '/knowledge-base/',
+    path: '/knowledge-base/',
+    getParentRoute: () => adminSettingsOrgOrgIdRouteRoute,
+  } as any)
 const adminSettingsOrgOrgIdLabelsIndexRoute =
   adminSettingsOrgOrgIdLabelsIndexRouteImport.update({
     id: '/labels/',
@@ -508,6 +515,7 @@ export interface FileRoutesByFullPath {
   '/settings/org/$orgId/billing/': typeof adminSettingsOrgOrgIdBillingIndexRoute
   '/settings/org/$orgId/categories/': typeof adminSettingsOrgOrgIdCategoriesIndexRoute
   '/settings/org/$orgId/connections/': typeof adminSettingsOrgOrgIdConnectionsIndexRoute
+  '/settings/org/$orgId/knowledge-base/': typeof adminSettingsOrgOrgIdKnowledgeBaseIndexRoute
   '/settings/org/$orgId/labels/': typeof adminSettingsOrgOrgIdLabelsIndexRoute
   '/settings/org/$orgId/members/': typeof adminSettingsOrgOrgIdMembersIndexRoute
   '/settings/org/$orgId/teams/': typeof adminSettingsOrgOrgIdTeamsIndexRoute
@@ -566,6 +574,7 @@ export interface FileRoutesByTo {
   '/settings/org/$orgId/billing': typeof adminSettingsOrgOrgIdBillingIndexRoute
   '/settings/org/$orgId/categories': typeof adminSettingsOrgOrgIdCategoriesIndexRoute
   '/settings/org/$orgId/connections': typeof adminSettingsOrgOrgIdConnectionsIndexRoute
+  '/settings/org/$orgId/knowledge-base': typeof adminSettingsOrgOrgIdKnowledgeBaseIndexRoute
   '/settings/org/$orgId/labels': typeof adminSettingsOrgOrgIdLabelsIndexRoute
   '/settings/org/$orgId/members': typeof adminSettingsOrgOrgIdMembersIndexRoute
   '/settings/org/$orgId/teams': typeof adminSettingsOrgOrgIdTeamsIndexRoute
@@ -637,6 +646,7 @@ export interface FileRoutesById {
   '/(admin)/settings/org/$orgId/billing/': typeof adminSettingsOrgOrgIdBillingIndexRoute
   '/(admin)/settings/org/$orgId/categories/': typeof adminSettingsOrgOrgIdCategoriesIndexRoute
   '/(admin)/settings/org/$orgId/connections/': typeof adminSettingsOrgOrgIdConnectionsIndexRoute
+  '/(admin)/settings/org/$orgId/knowledge-base/': typeof adminSettingsOrgOrgIdKnowledgeBaseIndexRoute
   '/(admin)/settings/org/$orgId/labels/': typeof adminSettingsOrgOrgIdLabelsIndexRoute
   '/(admin)/settings/org/$orgId/members/': typeof adminSettingsOrgOrgIdMembersIndexRoute
   '/(admin)/settings/org/$orgId/teams/': typeof adminSettingsOrgOrgIdTeamsIndexRoute
@@ -708,6 +718,7 @@ export interface FileRouteTypes {
     | '/settings/org/$orgId/billing/'
     | '/settings/org/$orgId/categories/'
     | '/settings/org/$orgId/connections/'
+    | '/settings/org/$orgId/knowledge-base/'
     | '/settings/org/$orgId/labels/'
     | '/settings/org/$orgId/members/'
     | '/settings/org/$orgId/teams/'
@@ -766,6 +777,7 @@ export interface FileRouteTypes {
     | '/settings/org/$orgId/billing'
     | '/settings/org/$orgId/categories'
     | '/settings/org/$orgId/connections'
+    | '/settings/org/$orgId/knowledge-base'
     | '/settings/org/$orgId/labels'
     | '/settings/org/$orgId/members'
     | '/settings/org/$orgId/teams'
@@ -836,6 +848,7 @@ export interface FileRouteTypes {
     | '/(admin)/settings/org/$orgId/billing/'
     | '/(admin)/settings/org/$orgId/categories/'
     | '/(admin)/settings/org/$orgId/connections/'
+    | '/(admin)/settings/org/$orgId/knowledge-base/'
     | '/(admin)/settings/org/$orgId/labels/'
     | '/(admin)/settings/org/$orgId/members/'
     | '/(admin)/settings/org/$orgId/teams/'
@@ -1282,6 +1295,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof adminSettingsOrgOrgIdConnectionsIndexRouteImport
       parentRoute: typeof adminSettingsOrgOrgIdRouteRoute
     }
+    '/(admin)/settings/org/$orgId/knowledge-base/': {
+      id: '/(admin)/settings/org/$orgId/knowledge-base/'
+      path: '/knowledge-base'
+      fullPath: '/settings/org/$orgId/knowledge-base/'
+      preLoaderRoute: typeof adminSettingsOrgOrgIdKnowledgeBaseIndexRouteImport
+      parentRoute: typeof adminSettingsOrgOrgIdRouteRoute
+    }
     '/(admin)/settings/org/$orgId/labels/': {
       id: '/(admin)/settings/org/$orgId/labels/'
       path: '/labels'
@@ -1471,6 +1491,7 @@ interface adminSettingsOrgOrgIdRouteRouteChildren {
   adminSettingsOrgOrgIdBillingIndexRoute: typeof adminSettingsOrgOrgIdBillingIndexRoute
   adminSettingsOrgOrgIdCategoriesIndexRoute: typeof adminSettingsOrgOrgIdCategoriesIndexRoute
   adminSettingsOrgOrgIdConnectionsIndexRoute: typeof adminSettingsOrgOrgIdConnectionsIndexRoute
+  adminSettingsOrgOrgIdKnowledgeBaseIndexRoute: typeof adminSettingsOrgOrgIdKnowledgeBaseIndexRoute
   adminSettingsOrgOrgIdLabelsIndexRoute: typeof adminSettingsOrgOrgIdLabelsIndexRoute
   adminSettingsOrgOrgIdMembersIndexRoute: typeof adminSettingsOrgOrgIdMembersIndexRoute
   adminSettingsOrgOrgIdTeamsIndexRoute: typeof adminSettingsOrgOrgIdTeamsIndexRoute
@@ -1492,6 +1513,8 @@ const adminSettingsOrgOrgIdRouteRouteChildren: adminSettingsOrgOrgIdRouteRouteCh
       adminSettingsOrgOrgIdCategoriesIndexRoute,
     adminSettingsOrgOrgIdConnectionsIndexRoute:
       adminSettingsOrgOrgIdConnectionsIndexRoute,
+    adminSettingsOrgOrgIdKnowledgeBaseIndexRoute:
+      adminSettingsOrgOrgIdKnowledgeBaseIndexRoute,
     adminSettingsOrgOrgIdLabelsIndexRoute:
       adminSettingsOrgOrgIdLabelsIndexRoute,
     adminSettingsOrgOrgIdMembersIndexRoute:
