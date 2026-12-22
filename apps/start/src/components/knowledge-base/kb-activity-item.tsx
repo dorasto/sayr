@@ -33,19 +33,22 @@ export function KbActorLabel({ actor }: { actor: KbActor | null | undefined }) {
 /**
  * One knowledge base history row. The same markup as the task timeline's activity rows (`TimelineItemWrapper` in
  * `components/tasks/task/timeline/base.tsx`, which only takes task timeline rows): an icon on the line, the text,
- * and a relative time with the full date on hover. `actions` sit under the text.
+ * and a relative time with the full date on hover.
  */
 export function KbActivityItem({
 	icon: Icon,
 	createdAt,
 	showSeparator,
-	actions,
+	onClick,
+	selected,
 	children,
 }: {
 	icon: React.ComponentType<{ size?: number }>;
 	createdAt: Date | string | null;
 	showSeparator: boolean;
-	actions?: ReactNode;
+	/** Makes the row's text a button (e.g. open a version). */
+	onClick?: () => void;
+	selected?: boolean;
 	children: ReactNode;
 }) {
 	return (
@@ -59,7 +62,17 @@ export function KbActivityItem({
 				)}
 				<TimelineTitle className="mt-0.5">
 					<Label variant={"description"} className="text-muted-foreground items-center flex flex-wrap gap-2">
-						<span>{children}</span>
+						{onClick ? (
+							<button
+								type="button"
+								onClick={onClick}
+								className={cn("-mx-1 rounded-md px-1 text-left hover:bg-accent", selected && "bg-accent")}
+							>
+								{children}
+							</button>
+						) : (
+							<span>{children}</span>
+						)}
 						{createdAt && (
 							<>
 								·
@@ -85,7 +98,6 @@ export function KbActivityItem({
 					</Avatar>
 				</TimelineIndicator>
 			</TimelineHeader>
-			{actions && <div className="mt-1 flex flex-wrap gap-1">{actions}</div>}
 		</TimelineItem>
 	);
 }

@@ -365,6 +365,10 @@ export function useKbArticleDraft({
 	);
 
 	const hasContent = useCallback(() => hasAnyContent(contentRef.current), []);
+	const currentContent = useCallback(
+		() => (contentRef.current ? replaceMediaSrc(contentRef.current, uploadsRef.current) : null),
+		[]
+	);
 
 	return {
 		draft: query.data ?? null,
@@ -389,5 +393,7 @@ export function useKbArticleDraft({
 		isDirty,
 		/** Whether the editor has any text or media (saved or not). */
 		hasContent,
+		/** What's in the editor right now, saved or not (for showing changes against the live version). */
+		currentContent,
 	};
 }

@@ -43,6 +43,7 @@ import {
 	IconUsers,
 } from "@tabler/icons-react";
 import { Link, useNavigate } from "@tanstack/react-router";
+import type { NodeJSON } from "prosekit/core";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/generic/PageHeader";
 import { Page } from "@/components/generic/page";
@@ -79,6 +80,7 @@ import {
 	useKnowledgeBaseLiveUpdates,
 	useSseClientId,
 } from "@/components/knowledge-base/use-knowledge-base";
+import { DiffViewer } from "@/components/prosekit/diff-viewer";
 import Editor from "@/components/prosekit/editor";
 import { getVisibilityOptions } from "@/components/tasks/actions";
 import { useLayoutOrganization } from "@/contexts/ContextOrg";
@@ -459,9 +461,10 @@ const ARTICLE_PANEL_ID = "kb-article-panel";
 const HEADER_BUTTON = "w-fit gap-1 text-xs p-1 h-auto rounded-lg";
 
 /**
- * One knowledge base article in the admin: the title and the shared draft editor (SAY-122) in the main area, or the
- * published article, a version or a comparison (SAY-123, SAY-124). The right panel has Details, History and Feedback
- * tabs. Must be inside KnowledgeBaseProvider.
+ * One knowledge base article in the admin. Live / Draft tabs over the main area: Live is the published article,
+ * read-only; Draft is the shared draft editor (SAY-122) with Publish and "Show changes" (draft against Live,
+ * SAY-123). History in the right panel opens older versions here (SAY-124). The panel has Details, History and
+ * Feedback tabs. Must be inside KnowledgeBaseProvider.
  */
 export default function KnowledgeBaseArticlePage({ articleId }: { articleId: string }) {
 	useKnowledgeBaseLiveUpdates();
@@ -498,6 +501,7 @@ export default function KnowledgeBaseArticlePage({ articleId }: { articleId: str
 			actions={{
 				restoreVersion: editable ? restoreVersion : null,
 				hasUnpublishedEdits: !!article?.hasUnpublishedChanges || draft.status === "unsaved",
+				isPublished: !!article?.publishedAt,
 			}}
 		>
 			<ArticlePage articleId={articleId} article={article} draft={draft} />
@@ -542,10 +546,12 @@ function ArticlePage({
 	useEffect(() => {
 		if (publishedKey) void refresh();
 	}, [publishedKey, refresh]);
-	// Nothing published any more: the Published view has nothing to show.
+	// "Show changes": the draft as it was when switched on, highlighted against the live version. The editor stays
+	// mounted (hidden) underneath, so nothing typed is lost.
+	const [changesDoc, setChangesDoc] = useState<NodeJSON | null>(null);
 	useEffect(() => {
-		if (!article?.publishedAt && view.kind === "published") setView({ kind: "draft" });
-	}, [article?.publishedAt, view.kind, setView]);
+		if (articleId || view.kind) setChangesDoc(null);
+	}, [articleId, view.kind]);
 
 	// Memoized: `Page` re-applies the panel config whenever this object changes, and this page re-renders on panel
 	// state changes, so an inline literal would loop.
@@ -583,6 +589,7 @@ function ArticlePage({
 			return;
 		}
 		upsertArticle(result.data);
+		setChangesDoc(null);
 		void draft.refresh();
 		headlessToast({ title: "Published", description: article.title || "Untitled" });
 	};
@@ -612,53 +619,6 @@ function ArticlePage({
 		<PageHeader.Identity
 			actions={
 				<div className="flex items-center gap-1">
-					{article && editable && view.kind === "draft" && statusText && (
-						<span className="px-1 text-xs text-muted-foreground">{statusText}</span>
-					)}
-					{article && isPublished && (
-						<div className="flex items-center gap-0.5">
-							{(["draft", "published"] as const).map((kind) => (
-								<Button
-									key={kind}
-									variant="primary"
-									size="sm"
-									className={cn(HEADER_BUTTON, view.kind === kind ? "bg-accent" : "bg-transparent")}
-									onClick={() => setView({ kind })}
-								>
-									{kind === "draft" ? "Draft" : "Published"}
-								</Button>
-							))}
-						</div>
-					)}
-					{article && isPublished && (
-						<Button
-							variant="primary"
-							size="sm"
-							className={cn(HEADER_BUTTON, view.kind === "compare" ? "bg-accent" : "bg-transparent")}
-							onClick={() =>
-								setView(
-									view.kind === "compare"
-										? { kind: "draft" }
-										: { kind: "compare", from: "published", to: "draft" }
-								)
-							}
-						>
-							<IconArrowsDiff className="size-3.5" />
-							Compare
-						</Button>
-					)}
-					{canPublish && (
-						<Button
-							variant="primary"
-							size="sm"
-							className={cn(HEADER_BUTTON, "bg-transparent")}
-							disabled={publishing || !needsPublish || draft.status === "conflict"}
-							onClick={() => void publish()}
-						>
-							<IconRocket className="size-3.5" />
-							{publishing ? "Publishing..." : isPublished ? "Publish changes" : "Publish"}
-						</Button>
-					)}
 					{article && hasMenu && (
 						<DropdownMenu>
 							<DropdownMenuTrigger
@@ -759,6 +719,63 @@ function ArticlePage({
 				{article ? (
 					<SubWrapper style="compact" className="max-w-4xl gap-3">
 						{readOnlyReason && <p className="text-xs text-muted-foreground">{readOnlyReason}</p>}
+						{(isPublished || view.kind === "version") && (
+							<div className="flex items-center gap-0.5">
+								{(["live", "draft"] as const).map((kind) => (
+									<Button
+										key={kind}
+										variant="primary"
+										size="sm"
+										disabled={kind === "live" && !isPublished}
+										className={cn(HEADER_BUTTON, view.kind === kind ? "bg-accent" : "bg-transparent")}
+										onClick={() => setView({ kind })}
+									>
+										{kind === "live" ? "Live" : "Draft"}
+									</Button>
+								))}
+							</div>
+						)}
+						{view.kind === "live" && article.publishedAt && (
+							<p className="text-xs text-muted-foreground">
+								What readers see. Version {article.publishedVersion}, published{" "}
+								{formatDateCompact(article.publishedAt)}.
+							</p>
+						)}
+						{view.kind === "draft" && editable && (
+							<div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+								<span>
+									{isPublished
+										? "You're editing the draft. Readers see Live until you publish."
+										: "Not published yet. Readers can't see this article until you publish."}
+								</span>
+								{statusText && draft.status !== "saved" && <span>· {statusText}</span>}
+								<span className="ml-auto flex items-center gap-1">
+									{isPublished && draft.draft?.publishedContent && (
+										<Button
+											variant="primary"
+											size="sm"
+											className={cn(HEADER_BUTTON, changesDoc ? "bg-accent" : "bg-transparent")}
+											onClick={() => setChangesDoc(changesDoc ? null : draft.currentContent())}
+										>
+											<IconArrowsDiff className="size-3.5" />
+											Show changes
+										</Button>
+									)}
+									{canPublish && (
+										<Button
+											variant="primary"
+											size="sm"
+											className={cn(HEADER_BUTTON, "bg-transparent")}
+											disabled={publishing || !needsPublish || draft.status === "conflict"}
+											onClick={() => void publish()}
+										>
+											<IconRocket className="size-3.5" />
+											{publishing ? "Publishing..." : "Publish"}
+										</Button>
+									)}
+								</span>
+							</div>
+						)}
 						<InlineText
 							value={article.title}
 							maxLength={300}
@@ -772,16 +789,19 @@ function ArticlePage({
 							}}
 							onSave={(title) => actions.updateArticle(article.id, { title })}
 						/>
-						{view.kind !== "draft" ? (
-							<ArticleVersionView
-								orgId={organization.id}
-								articleId={article.id}
-								draft={{
-									content: draft.draft?.content ?? null,
-									publishedContent: draft.draft?.publishedContent ?? null,
-									publishedVersion: article.publishedVersion,
-								}}
-							/>
+						{view.kind === "version" ? (
+							<ArticleVersionView articleId={article.id} version={view.version} />
+						) : view.kind === "live" ? (
+							draft.draft?.publishedContent ? (
+								<Editor
+									key={`live-${articleId}-${article.publishedVersion}`}
+									defaultContent={draft.draft.publishedContent as NodeJSON}
+									readonly={true}
+									hideBlockHandle={true}
+								/>
+							) : (
+								<div className="h-24 animate-pulse rounded-lg bg-muted/40" />
+							)
 						) : (
 							<>
 								{draft.conflict && (
@@ -807,20 +827,29 @@ function ArticlePage({
 										</AlertDescription>
 									</Alert>
 								)}
+								{changesDoc && draft.draft?.publishedContent && (
+									<DiffViewer
+										parentDoc={draft.draft.publishedContent as NodeJSON}
+										currentDoc={changesDoc}
+										className="text-sm"
+									/>
+								)}
 								{draft.loadError ? (
 									<p className="text-xs text-muted-foreground">{draft.loadError}</p>
 								) : draft.editorContent ? (
-									<Editor
-										key={`${articleId}-${draft.editorVersion}`}
-										defaultContent={draft.editorContent}
-										readonly={!editable}
-										firstLinePlaceholder="Write something, or press / for blocks"
-										categories={categories}
-										hideBlockHandle={true}
-										onChange={draft.onChange}
-										onMenuOpenChange={draft.onMenuOpenChange}
-										onBlur={draft.flush}
-									/>
+									<div className={cn(changesDoc && "hidden")}>
+										<Editor
+											key={`${articleId}-${draft.editorVersion}`}
+											defaultContent={draft.editorContent}
+											readonly={!editable}
+											firstLinePlaceholder="Write something, or press / for blocks"
+											categories={categories}
+											hideBlockHandle={true}
+											onChange={draft.onChange}
+											onMenuOpenChange={draft.onMenuOpenChange}
+											onBlur={draft.flush}
+										/>
+									</div>
 								) : (
 									<div className="h-24 animate-pulse rounded-lg bg-muted/40" />
 								)}

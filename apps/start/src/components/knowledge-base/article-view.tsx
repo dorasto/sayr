@@ -9,17 +9,11 @@ import {
 } from "@/lib/fetches/knowledge-base";
 import type { ServerEventMessage } from "@/lib/serverEvents";
 
-/** One side of a comparison: the saved draft, the published article, or a published version number. */
-export type ArticleSide = "draft" | "published" | number;
-
-/** What the article page's main area shows (SAY-123, SAY-124). */
-export type ArticleView =
-	| { kind: "draft" }
-	| { kind: "published" }
-	| { kind: "version"; version: number }
-	| { kind: "compare"; from: ArticleSide; to: ArticleSide };
-
-const DRAFT_VIEW: ArticleView = { kind: "draft" };
+/**
+ * What the article page's main area shows: the live article (read-only), the draft (editable), or one published
+ * version from History (read-only, highlighted against the version before it).
+ */
+export type ArticleView = { kind: "live" } | { kind: "draft" } | { kind: "version"; version: number };
 
 /** Page actions the panel tabs need; the draft lives on the page. */
 export interface ArticleViewActions {
@@ -27,6 +21,8 @@ export interface ArticleViewActions {
 	restoreVersion: ((version: number) => Promise<boolean>) | null;
 	/** Whether the draft has edits that aren't published yet (restoring replaces them). */
 	hasUnpublishedEdits: boolean;
+	/** Whether the article is live; decides the default view. */
+	isPublished: boolean;
 }
 
 interface ArticleViewContextValue extends ArticleViewActions {
@@ -38,7 +34,8 @@ const ArticleViewContext = createContext<ArticleViewContextValue | undefined>(un
 
 /**
  * Which version of the article the page shows. Lives above `Page` so the History tab (rendered in the panel) can
- * switch the main area. Resets to the draft when the article changes.
+ * switch the main area. Until someone picks, a published article opens on Live and an unpublished one on Draft.
+ * Resets when the article changes.
  */
 export function ArticleViewProvider({
 	articleId,
@@ -49,14 +46,18 @@ export function ArticleViewProvider({
 	actions: ArticleViewActions;
 	children: ReactNode;
 }) {
-	const [view, setView] = useState<ArticleView>(DRAFT_VIEW);
+	const [picked, setPicked] = useState<ArticleView | null>(null);
 	useEffect(() => {
-		if (articleId) setView(DRAFT_VIEW);
+		if (articleId) setPicked(null);
 	}, [articleId]);
-	const { restoreVersion, hasUnpublishedEdits } = actions;
+	const { restoreVersion, hasUnpublishedEdits, isPublished } = actions;
+	const view = useMemo<ArticleView>(
+		() => (picked && !(picked.kind === "live" && !isPublished) ? picked : { kind: isPublished ? "live" : "draft" }),
+		[picked, isPublished]
+	);
 	const value = useMemo(
-		() => ({ view, setView, restoreVersion, hasUnpublishedEdits }),
-		[view, restoreVersion, hasUnpublishedEdits]
+		() => ({ view, setView: setPicked, restoreVersion, hasUnpublishedEdits, isPublished }),
+		[view, restoreVersion, hasUnpublishedEdits, isPublished]
 	);
 	return <ArticleViewContext.Provider value={value}>{children}</ArticleViewContext.Provider>;
 }

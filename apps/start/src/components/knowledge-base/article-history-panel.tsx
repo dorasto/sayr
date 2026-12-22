@@ -1,44 +1,33 @@
-import { Button } from "@repo/ui/components/button";
 import { Timeline } from "@repo/ui/components/tomui/timeline";
-import {
-	IconArrowBackUp,
-	IconCursorText,
-	IconFilePlus,
-	IconFolder,
-	IconLink,
-	IconLock,
-	IconRocket,
-	IconTag,
-} from "@tabler/icons-react";
-import { type ReactNode, useState } from "react";
+import { IconCursorText, IconFilePlus, IconFolder, IconLink, IconLock, IconRocket, IconTag } from "@tabler/icons-react";
+import type { ReactNode } from "react";
 import { getVisibilityOptions } from "@/components/tasks/actions";
 import { useArticleView, useKbArticleHistory } from "./article-view";
 import { KbActivityItem, type KbActor, KbActorLabel } from "./kb-activity-item";
 import { useKnowledgeBaseContext } from "./knowledge-base-context";
-import { RestoreVersionPopover } from "./knowledge-base-dialogs";
 
 type HistoryEntry = {
 	id: string;
 	createdAt: Date | string | null;
 	icon: React.ComponentType<{ size?: number }>;
 	text: ReactNode;
-	actions?: ReactNode;
+	/** Version rows open that version in the main area. */
+	onClick?: () => void;
+	selected?: boolean;
 };
-
-const ACTION_BUTTON = "h-6 px-1.5 text-xs text-muted-foreground";
 
 const asString = (value: unknown) => (typeof value === "string" ? value : "");
 const asIds = (value: unknown) =>
 	Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
 
 /**
- * The History tab (SAY-124): one timeline, newest first, of published versions (view, compare with the draft, restore
- * into the draft) and detail changes (title, slug, visibility, collection, tags), like the task timeline.
+ * The History tab (SAY-124): one timeline, newest first, like the task timeline. Published versions open in the main
+ * area (what changed from the version before, and Restore); detail changes (title, slug, visibility, collection,
+ * tags) are quieter lines between them.
  */
 export function ArticleHistoryPanel({ articleId }: { articleId: string }) {
 	const { organization, items, collections, tags } = useKnowledgeBaseContext();
-	const { setView, restoreVersion, hasUnpublishedEdits } = useArticleView();
-	const [restoring, setRestoring] = useState<number | null>(null);
+	const { view, setView } = useArticleView();
 	const article = items.find((item) => item.id === articleId) ?? null;
 	const changeKey = article
 		? `${article.updatedAt}-${article.publishedVersion}-${article.tags.map((t) => t.id).join()}`
@@ -53,48 +42,18 @@ export function ArticleHistoryPanel({ articleId }: { articleId: string }) {
 
 	const entries: HistoryEntry[] = [];
 	for (const version of history.data?.versions ?? []) {
+		const isLive = !!article.publishedAt && version.version === article.publishedVersion;
 		entries.push({
 			id: `version-${version.version}`,
 			createdAt: version.publishedAt,
 			icon: IconRocket,
+			selected: view.kind === "version" && view.version === version.version,
+			onClick: () => setView({ kind: "version", version: version.version }),
 			text: (
 				<>
-					<KbActorLabel actor={actorOf(version.publishedBy)} /> published version {version.version}
-				</>
-			),
-			actions: (
-				<>
-					<Button
-						variant="ghost"
-						size="sm"
-						className={ACTION_BUTTON}
-						onClick={() => setView({ kind: "version", version: version.version })}
-					>
-						View
-					</Button>
-					<Button
-						variant="ghost"
-						size="sm"
-						className={ACTION_BUTTON}
-						onClick={() => setView({ kind: "compare", from: version.version, to: "draft" })}
-					>
-						Compare with draft
-					</Button>
-					{restoreVersion && (
-						<RestoreVersionPopover
-							version={version.version}
-							replacesEdits={hasUnpublishedEdits}
-							open={restoring === version.version}
-							onOpenChange={(open) => setRestoring(open ? version.version : null)}
-							onConfirm={() => restoreVersion(version.version)}
-							trigger={
-								<Button variant="ghost" size="sm" className={ACTION_BUTTON}>
-									<IconArrowBackUp className="size-3.5" />
-									Restore
-								</Button>
-							}
-						/>
-					)}
+					<span className="text-foreground">Version {version.version}</span> published by{" "}
+					<KbActorLabel actor={actorOf(version.publishedBy)} />
+					{isLive && <span className="text-foreground"> · Live</span>}
 				</>
 			),
 		});
@@ -191,7 +150,8 @@ export function ArticleHistoryPanel({ articleId }: { articleId: string }) {
 					icon={entry.icon}
 					createdAt={entry.createdAt}
 					showSeparator={index < entries.length - 1}
-					actions={entry.actions}
+					onClick={entry.onClick}
+					selected={entry.selected}
 				>
 					{entry.text}
 				</KbActivityItem>
