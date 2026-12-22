@@ -1,6 +1,6 @@
 "use client";
 
-import type { schema } from "@repo/database";
+import type { KbAdminArticle, schema } from "@repo/database";
 import { headlessToast } from "@repo/ui/components/headless-toast";
 import { useStateManagement } from "@repo/ui/hooks/useStateManagement.ts";
 import { sendWindowMessage } from "@repo/ui/hooks/useWindowMessaging.ts";
@@ -265,6 +265,19 @@ export type ServerEventMessage =
 	| (BaseMessage & {
 			type: "DELETE_RELEASE";
 			data: { releaseId: string };
+	  })
+	// Knowledge base (SAY-120), `knowledgeBase` room only: the full collection list, and changed article rows.
+	| (BaseMessage & {
+			type: "UPDATE_KB_COLLECTIONS";
+			data: schema.kbCollectionType[];
+	  })
+	| (BaseMessage & {
+			type: "UPDATE_KB_ARTICLES";
+			data: KbAdminArticle[];
+	  })
+	| (BaseMessage & {
+			type: "DELETE_KB_ARTICLE";
+			data: { id: string };
 	  })
 	| (BaseMessage & {
 			type: "UPDATE_RELEASE_STATUS_UPDATES";

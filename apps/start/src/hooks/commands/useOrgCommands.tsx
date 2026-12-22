@@ -1,6 +1,14 @@
 "use client";
 
-import { IconArrowRight, IconCheckbox, IconPlus, IconRocket, IconSettings, IconStack2 } from "@tabler/icons-react";
+import {
+	IconArrowRight,
+	IconBook,
+	IconCheckbox,
+	IconPlus,
+	IconRocket,
+	IconSettings,
+	IconStack2,
+} from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useMemo } from "react";
 import RenderIcon from "@/components/generic/RenderIcon";
@@ -74,6 +82,13 @@ export function useOrgCommands() {
 							icon: <IconRocket size={16} className="opacity-60" aria-hidden="true" />,
 							action: () => navigate({ to: "/$orgId/releases", params: { orgId } }),
 							keywords: "versions milestones",
+						},
+						{
+							id: `org-go-knowledge-base-${orgId}`,
+							label: "Go to knowledge base",
+							icon: <IconBook size={16} className="opacity-60" aria-hidden="true" />,
+							action: () => navigate({ to: "/$orgId/knowledge-base", params: { orgId } }),
+							keywords: "kb help articles docs collections",
 						},
 						{
 							id: `org-settings-${orgId}`,

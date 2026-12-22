@@ -1,0 +1,142 @@
+import type { KbAdminArticle, schema } from "@repo/database";
+
+const API_URL = import.meta.env.VITE_APP_ENV === "development" ? "/backend-api/internal" : "/api/internal";
+const BASE = `${API_URL}/v1/admin/knowledge-base`;
+
+type Visibility = "public" | "private";
+
+/** A route's JSON reply. `reason` is set on plan-limit denials (see `checkKbWrite` in @repo/edition). */
+export type KbResult<T = undefined> = { success: boolean; data?: T; error?: string; reason?: string };
+
+export interface KbAdminData {
+	collections: schema.kbCollectionType[];
+	articles: KbAdminArticle[];
+	tags: schema.kbTagType[];
+}
+
+async function request<T>(
+	method: string,
+	path: string,
+	body?: Record<string, unknown>,
+	options?: { keepalive?: boolean }
+): Promise<KbResult<T>> {
+	try {
+		const response = await fetch(`${BASE}${path}`, {
+			method,
+			body: body ? JSON.stringify(body) : undefined,
+			headers: body ? { "Content-Type": "application/json" } : undefined,
+			credentials: "include",
+			keepalive: options?.keepalive,
+		});
+		const result: KbResult<T> = await response.json();
+		if (!result.success) console.error(`Knowledge base request failed: ${method} ${path}`, { error: result.error });
+		return result;
+	} catch (error) {
+		console.error(`Knowledge base request failed: ${method} ${path}`, { error });
+		return { success: false, error: "Couldn't reach the server." };
+	}
+}
+
+/** Collections, articles (no content) and tags for the admin knowledge base page. */
+export function getKnowledgeBaseAction(orgId: string) {
+	// No trailing slash: Hono matches the sub-app root as `/knowledge-base`, not `/knowledge-base/`.
+	return request<KbAdminData>("GET", `?org_id=${encodeURIComponent(orgId)}`);
+}
+
+export function getKbArticleAction(orgId: string, articleId: string) {
+	return request<KbAdminArticle>(
+		"GET",
+		`/article/${encodeURIComponent(articleId)}?org_id=${encodeURIComponent(orgId)}`
+	);
+}
+
+export function createKbCollectionAction(
+	orgId: string,
+	data: { name: string; description?: string; visible: Visibility },
+	sseClientId: string
+) {
+	return request<schema.kbCollectionType>("POST", "/collection/create", { org_id: orgId, sseClientId, ...data });
+}
+
+export function updateKbCollectionAction(
+	orgId: string,
+	collectionId: string,
+	data: { name?: string; slug?: string; description?: string; visible?: Visibility },
+	sseClientId: string
+) {
+	return request<schema.kbCollectionType>("PATCH", "/collection/update", {
+		org_id: orgId,
+		sseClientId,
+		collection_id: collectionId,
+		...data,
+	});
+}
+
+export function reorderKbCollectionsAction(orgId: string, ids: string[], sseClientId: string) {
+	return request("POST", "/collection/reorder", { org_id: orgId, sseClientId, ids });
+}
+
+export function moveKbCollectionArticlesAction(orgId: string, fromId: string, toId: string, sseClientId: string) {
+	return request<{ moved: number }>("POST", "/collection/move-articles", {
+		org_id: orgId,
+		sseClientId,
+		from_collection_id: fromId,
+		to_collection_id: toId,
+	});
+}
+
+export function deleteKbCollectionAction(orgId: string, collectionId: string, sseClientId: string) {
+	return request("DELETE", "/collection/delete", { org_id: orgId, sseClientId, collection_id: collectionId });
+}
+
+export function createKbArticleAction(
+	orgId: string,
+	data: { collectionId: string; title?: string; visible: Visibility },
+	sseClientId: string
+) {
+	return request<KbAdminArticle>("POST", "/article/create", {
+		org_id: orgId,
+		sseClientId,
+		collection_id: data.collectionId,
+		title: data.title ?? "",
+		visible: data.visible,
+	});
+}
+
+export function updateKbArticleAction(
+	orgId: string,
+	articleId: string,
+	data: { title?: string; slug?: string; visible?: Visibility; collectionId?: string },
+	sseClientId: string
+) {
+	return request<KbAdminArticle>("PATCH", "/article/update", {
+		org_id: orgId,
+		sseClientId,
+		article_id: articleId,
+		title: data.title,
+		slug: data.slug,
+		visible: data.visible,
+		collection_id: data.collectionId,
+	});
+}
+
+export function reorderKbArticlesAction(orgId: string, collectionId: string, ids: string[], sseClientId: string) {
+	return request("POST", "/article/reorder", { org_id: orgId, sseClientId, collection_id: collectionId, ids });
+}
+
+export function deleteKbArticleAction(orgId: string, articleId: string, sseClientId: string) {
+	return request("DELETE", "/article/delete", { org_id: orgId, sseClientId, article_id: articleId });
+}
+
+/**
+ * Deletes the article if the current user created it and left it blank (no title, no content, never published).
+ * `keepalive` so it still goes out when the tab is closing.
+ */
+export function discardKbArticleAction(orgId: string, articleId: string, sseClientId: string) {
+	return request<{ discarded: boolean }>(
+		"POST",
+		"/article/discard",
+		{ org_id: orgId, sseClientId, article_id: articleId },
+		{ keepalive: true }
+	);
+}

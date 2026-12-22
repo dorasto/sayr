@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, notExists, type SQL, sql } from "drizzle-orm";
 import type { NodeJSON } from "../../schema";
 import { db, schema } from "..";
 
@@ -168,6 +168,152 @@ export async function listKbArticles(
 	return rows.map((r) => ({ ...r.article, collection: r.collection }));
 }
 
+/** An article as the admin list shows it (SAY-120): no content, plus tags, author and the unpublished-changes flag. */
+export type KbAdminArticle = Omit<schema.kbArticleType, "publishedContent"> & {
+	tags: Pick<schema.kbTagType, "id" | "name" | "color">[];
+	author: { id: string; name: string; displayName: string | null; image: string | null } | null;
+	draftUpdatedAt: Date | null;
+	/** Published, and the draft has been saved since. */
+	hasUnpublishedChanges: boolean;
+};
+
+const adminArticleQuery = {
+	columns: { publishedContent: false },
+	with: {
+		tags: { with: { tag: { columns: { id: true, name: true, color: true } } } },
+		author: { columns: { id: true, name: true, displayName: true, image: true } },
+		draft: { columns: { updatedAt: true } },
+	},
+} as const;
+
+function toAdminArticle(
+	row: NonNullable<Awaited<ReturnType<typeof db.query.kbArticle.findFirst<typeof adminArticleQuery>>>>
+): KbAdminArticle {
+	const { tags, draft, author, ...article } = row;
+	const draftUpdatedAt = draft?.updatedAt ?? null;
+	return {
+		...article,
+		tags: tags.map((t) => t.tag),
+		author: author ?? null,
+		draftUpdatedAt,
+		hasUnpublishedChanges: !!(article.publishedAt && draftUpdatedAt && draftUpdatedAt > article.publishedAt),
+	};
+}
+
+/** Every article in the organization for the admin list, ordered by collection position then article position. */
+export async function listKbArticlesForAdmin(orgId: string): Promise<KbAdminArticle[]> {
+	const rows = await db.query.kbArticle.findMany({
+		...adminArticleQuery,
+		where: eq(schema.kbArticle.organizationId, orgId),
+		orderBy: [asc(schema.kbArticle.position), asc(schema.kbArticle.createdAt)],
+	});
+	return rows.map(toAdminArticle);
+}
+
+/** One article in the admin list shape, or null. */
+export async function getKbAdminArticle(orgId: string, articleId: string): Promise<KbAdminArticle | null> {
+	const row = await db.query.kbArticle.findFirst({
+		...adminArticleQuery,
+		where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)),
+	});
+	return row ? toAdminArticle(row) : null;
+}
+
+/** Admin list rows for the given articles, in the order given (ids not in the organization are skipped). */
+export async function getKbAdminArticles(orgId: string, articleIds: string[]): Promise<KbAdminArticle[]> {
+	if (!articleIds.length) return [];
+	const rows = await db.query.kbArticle.findMany({
+		...adminArticleQuery,
+		where: and(eq(schema.kbArticle.organizationId, orgId), inArray(schema.kbArticle.id, articleIds)),
+	});
+	const byId = new Map(rows.map((r) => [r.id, toAdminArticle(r)]));
+	return articleIds.flatMap((id) => byId.get(id) ?? []);
+}
+
+/**
+ * Sets collection positions to the order of `orderedIds` (0, 1, 2…). Ids must be exactly the organization's
+ * collections; returns false (and changes nothing) otherwise.
+ */
+export async function reorderKbCollections(orgId: string, orderedIds: string[]): Promise<boolean> {
+	return db.transaction(async (tx) => {
+		const existing = await tx.query.kbCollection.findMany({
+			where: eq(schema.kbCollection.organizationId, orgId),
+			columns: { id: true },
+		});
+		if (
+			!sameIdSet(
+				existing.map((c) => c.id),
+				orderedIds
+			)
+		)
+			return false;
+		for (const [position, id] of orderedIds.entries()) {
+			await tx.update(schema.kbCollection).set({ position }).where(eq(schema.kbCollection.id, id));
+		}
+		return true;
+	});
+}
+
+/**
+ * Sets article positions within a collection to the order of `orderedIds`. Ids must be exactly the collection's
+ * articles; returns false (and changes nothing) otherwise.
+ */
+export async function reorderKbArticles(orgId: string, collectionId: string, orderedIds: string[]): Promise<boolean> {
+	return db.transaction(async (tx) => {
+		const existing = await tx.query.kbArticle.findMany({
+			where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.collectionId, collectionId)),
+			columns: { id: true },
+		});
+		if (
+			!sameIdSet(
+				existing.map((a) => a.id),
+				orderedIds
+			)
+		)
+			return false;
+		for (const [position, id] of orderedIds.entries()) {
+			await tx.update(schema.kbArticle).set({ position }).where(eq(schema.kbArticle.id, id));
+		}
+		return true;
+	});
+}
+
+/** Next position at the end of the organization's collections, or of one collection's articles. */
+export async function nextKbPosition(orgId: string, collectionId?: string): Promise<number> {
+	const [row] = collectionId
+		? await db
+				.select({ max: sql<number | null>`max(${schema.kbArticle.position})` })
+				.from(schema.kbArticle)
+				.where(and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.collectionId, collectionId)))
+		: await db
+				.select({ max: sql<number | null>`max(${schema.kbCollection.position})` })
+				.from(schema.kbCollection)
+				.where(eq(schema.kbCollection.organizationId, orgId));
+	return row?.max == null ? 0 : row.max + 1;
+}
+
+/** Whether a slug is free for a new or renamed collection/article (excluding `exceptId`). */
+export async function isKbSlugTaken(
+	orgId: string,
+	kind: "collection" | "article",
+	slug: string,
+	exceptId?: string
+): Promise<boolean> {
+	const table = kind === "collection" ? schema.kbCollection : schema.kbArticle;
+	const rows = await db
+		.select({ id: table.id })
+		.from(table)
+		.where(and(eq(table.organizationId, orgId), eq(table.slug, slug)))
+		.limit(2);
+	return rows.some((r) => r.id !== exceptId);
+}
+
+function sameIdSet(a: string[], b: string[]): boolean {
+	if (a.length !== b.length || new Set(b).size !== b.length) return false;
+	const set = new Set(a);
+	return b.every((id) => set.has(id));
+}
+
 /** An article with its collection, tags and draft. For admin use; never serve the draft publicly. */
 export async function getKbArticle(orgId: string, articleId: string) {
 	return (
@@ -193,6 +339,8 @@ export async function getPublicKbArticleBySlug(orgId: string, slug: string) {
 }
 
 export async function createKbArticle(input: {
+	/** Set when the caller needs the id up front (e.g. a blank article whose slug is its id). */
+	id?: string;
 	organizationId: string;
 	collectionId: string;
 	title: string;
@@ -290,6 +438,37 @@ export async function deleteKbArticle(orgId: string, articleId: string): Promise
 	const deleted = await db
 		.delete(schema.kbArticle)
 		.where(and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)))
+		.returning({ id: schema.kbArticle.id });
+	return deleted.length > 0;
+}
+
+/**
+ * Deletes an article its author created and then left without filling in: no title, never published, empty draft.
+ * Returns false (and deletes nothing) if any of that isn't true, so it's safe to call on every exit.
+ */
+export async function discardBlankKbArticle(orgId: string, articleId: string, userId: string): Promise<boolean> {
+	const deleted = await db
+		.delete(schema.kbArticle)
+		.where(
+			and(
+				eq(schema.kbArticle.organizationId, orgId),
+				eq(schema.kbArticle.id, articleId),
+				eq(schema.kbArticle.authorId, userId),
+				eq(schema.kbArticle.title, ""),
+				isNull(schema.kbArticle.publishedAt),
+				notExists(
+					db
+						.select({ id: schema.kbArticleDraft.articleId })
+						.from(schema.kbArticleDraft)
+						.where(
+							and(
+								eq(schema.kbArticleDraft.articleId, schema.kbArticle.id),
+								isNotNull(schema.kbArticleDraft.content)
+							)
+						)
+				)
+			)
+		)
 		.returning({ id: schema.kbArticle.id });
 	return deleted.length > 0;
 }

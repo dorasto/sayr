@@ -13,6 +13,7 @@ export const sidebarItemId = {
 	orgOverview: (orgId: string) => `org:${orgId}`,
 	orgTasks: (orgId: string) => `org:${orgId}:tasks`,
 	orgReleases: (orgId: string) => `org:${orgId}:releases`,
+	orgKnowledgeBase: (orgId: string) => `org:${orgId}:knowledge-base`,
 	orgView: (orgId: string, viewId: string) => `org:${orgId}:view:${viewId}`,
 };
 
@@ -68,7 +69,8 @@ export function useActiveSidebarItem(): string | undefined {
 			list.push(
 				{ id: sidebarItemId.orgOverview(org.id), pathname: `/${org.id}` },
 				{ id: sidebarItemId.orgTasks(org.id), pathname: `/${org.id}/tasks` },
-				{ id: sidebarItemId.orgReleases(org.id), pathname: `/${org.id}/releases`, prefix: true }
+				{ id: sidebarItemId.orgReleases(org.id), pathname: `/${org.id}/releases`, prefix: true },
+				{ id: sidebarItemId.orgKnowledgeBase(org.id), pathname: `/${org.id}/knowledge-base`, prefix: true }
 			);
 			for (const orgView of orgViews[org.id] ?? []) {
 				list.push({
