@@ -17,7 +17,8 @@ import type { ServerEventMessage } from "@/lib/serverEvents";
 export type ArticleView =
 	| { kind: "live" }
 	| { kind: "draft" }
-	| { kind: "review" }
+	/** `from` is where Publish was pressed; Back and Cancel return there. */
+	| { kind: "review"; from: "live" | "draft" }
 	| { kind: "version"; version: number };
 
 /** Page actions the panel tabs need; the draft lives on the page. */
@@ -34,6 +35,8 @@ export interface ArticleViewActions {
 	/** Whether the draft has anything Live doesn't (or the article was never published). */
 	hasChanges: boolean;
 	publishing: boolean;
+	/** The draft's save status, only while saving or when something's wrong. */
+	draftStatus: string | null;
 	/** Saves anything pending. False when it can't be saved right now (conflict, offline, error). */
 	saveDraft: () => Promise<boolean>;
 	/** Saves, then takes a snapshot of the draft to show against Live before publishing. */

@@ -30,6 +30,7 @@ import { ensureCdnUrl, formatDateCompact, formatDateTime } from "@repo/util";
 import {
 	IconAlertTriangle,
 	IconArrowBackUp,
+	IconArrowLeft,
 	IconBook,
 	IconDeviceFloppy,
 	IconDots,
@@ -52,11 +53,7 @@ import { usePage, usePanel } from "@/components/generic/use-page";
 import { SubWrapper } from "@/components/generic/wrapper";
 import { ArticleFeedbackPanel } from "@/components/knowledge-base/article-feedback-panel";
 import { ArticleHistoryPanel } from "@/components/knowledge-base/article-history-panel";
-import {
-	ArticleVersionActions,
-	ArticleVersionSummary,
-	ArticleVersionView,
-} from "@/components/knowledge-base/article-version-view";
+import { ArticleVersionView, RestoreVersionButton } from "@/components/knowledge-base/article-version-view";
 import { type ArticleView, ArticleViewProvider, useArticleView } from "@/components/knowledge-base/article-view";
 import {
 	type ArticleItem,
@@ -241,18 +238,12 @@ function MetaRow({ date, children }: { date: Date | string | null; children: Rea
 	);
 }
 
-/**
- * The right panel: status, visibility, collection, slug, tags, author and last update, as a stack of sidebar fields
- * like the task and release panels (icon and value, no label column). Reads the article from context.
- */
-/**
- * Editing and publishing, at the top of the Details tab. Edit draft opens the draft; on the draft it becomes Save
- * draft (saves, then back to Live). Publish shows up whenever the draft has changes, from any view: it shows the
- * changes against Live in the main area, then Confirm publish.
- */
-function ArticlePanelActions() {
-	const { view, setView, editable, canPublish, hasChanges, publishing, saveDraft, startReview, confirmPublish } =
-		useArticleView();
+/** Small header buttons in the panel's tab bar / header, like the panel toggle. */
+const PANEL_HEADER_BUTTON = "h-6 w-fit gap-1 p-1 px-1.5 text-xs rounded-lg";
+
+/** Runs a panel action, then switches the view if it worked. */
+function useViewAction() {
+	const { setView } = useArticleView();
 	const [busy, setBusy] = useState(false);
 	const run = async (action: () => Promise<boolean>, next: ArticleView) => {
 		setBusy(true);
@@ -260,61 +251,101 @@ function ArticlePanelActions() {
 		setBusy(false);
 		if (ok) setView(next);
 	};
-	const showPublish = canPublish && hasChanges;
-	if (!editable && !showPublish) return null;
+	return { busy, run };
+}
 
-	if (view.kind === "review") {
-		return (
-			<div className="flex flex-wrap items-center gap-1">
-				<Button
-					variant="primary"
-					size="sm"
-					className={PANEL_ACTION}
-					disabled={publishing}
-					onClick={() => void run(confirmPublish, { kind: "live" })}
-				>
-					<IconRocket className="size-3.5" />
-					{publishing ? "Publishing..." : "Confirm publish"}
-				</Button>
-				<Button
-					variant="primary"
-					size="sm"
-					className={cn(PANEL_ACTION, "bg-transparent")}
-					disabled={publishing}
-					onClick={() => setView({ kind: "live" })}
-				>
-					Cancel
-				</Button>
-			</div>
-		);
-	}
+/** Tab bar action on Live: open the draft. */
+function ArticleEditAction() {
+	const { editable, setView } = useArticleView();
+	if (!editable) return null;
 	return (
-		<div className="flex flex-wrap items-center gap-1">
-			{editable &&
-				(view.kind === "draft" ? (
-					<Button
-						variant="primary"
-						size="sm"
-						className={PANEL_ACTION}
-						disabled={busy}
-						onClick={() => void run(saveDraft, { kind: "live" })}
-					>
-						<IconDeviceFloppy className="size-3.5" />
-						Save draft
-					</Button>
-				) : (
-					<Button variant="primary" size="sm" className={PANEL_ACTION} onClick={() => setView({ kind: "draft" })}>
-						<IconPencil className="size-3.5" />
-						Edit draft
-					</Button>
-				))}
-			{showPublish && (
+		<Button
+			variant="primary"
+			size="sm"
+			className={cn(PANEL_HEADER_BUTTON, "bg-transparent")}
+			onClick={() => setView({ kind: "draft" })}
+		>
+			<IconPencil className="size-3.5" />
+			Edit
+		</Button>
+	);
+}
+
+/** Header actions while editing: the save status (only while saving or when something's wrong), and Save draft. */
+function ArticleDraftHeaderActions() {
+	const { editable, draftStatus, saveDraft } = useArticleView();
+	const { busy, run } = useViewAction();
+	return (
+		<>
+			{draftStatus && <span className="truncate px-1 text-xs text-muted-foreground">{draftStatus}</span>}
+			{editable && (
 				<Button
 					variant="primary"
 					size="sm"
-					className={PANEL_ACTION}
+					className={PANEL_HEADER_BUTTON}
 					disabled={busy}
-					onClick={() => void run(startReview, { kind: "review" })}
+					onClick={() => void run(saveDraft, { kind: "live" })}
+				>
+					<IconDeviceFloppy className="size-3.5" />
+					Save draft
+				</Button>
+			)}
+		</>
+	);
+}
+
+/** A back arrow for the panel header's icon slot. */
+function PanelBackButton({ onClick }: { onClick: () => void }) {
+	return (
+		<Button
+			variant="ghost"
+			size="sm"
+			className="h-6 w-6 p-1"
+			aria-label="Back"
+			tooltipText="Back"
+			tooltipSide="bottom"
+			onClick={onClick}
+		>
+			<IconArrowLeft className="size-4" />
+		</Button>
+	);
+}
+
+/** Header back arrow while reviewing: returns to where Publish was pressed. */
+function ArticleReviewBack() {
+	const { view, setView } = useArticleView();
+	return <PanelBackButton onClick={() => setView({ kind: view.kind === "review" ? view.from : "live" })} />;
+}
+
+/** Header back arrow on an old version: back to Live (History stays the active tab). */
+function ArticleVersionBack() {
+	const { setView } = useArticleView();
+	return <PanelBackButton onClick={() => setView({ kind: "live" })} />;
+}
+
+/** The Details tab's first row on Live: status, the live version, and Publish when the draft has changes. */
+function ArticleStatusRow({ article }: { article: ArticleItem }) {
+	const { canPublish, hasChanges, startReview } = useArticleView();
+	const { busy, run } = useViewAction();
+	const statusConfig = ARTICLE_STATUS_CONFIG[getArticleStatus(article)];
+	return (
+		<div className="flex items-center gap-2">
+			<span className={FIELD_ROW}>
+				{statusConfig.icon("h-4 w-4")}
+				{statusConfig.label}
+				{article.publishedAt && <span className="text-muted-foreground">v{article.publishedVersion}</span>}
+				{article.hasUnpublishedChanges && <span className="text-muted-foreground">Unpublished changes</span>}
+				{article.publishedAt && !isArticleLive(article) && (
+					<span className="text-muted-foreground">Not public</span>
+				)}
+			</span>
+			{canPublish && hasChanges && (
+				<Button
+					variant="primary"
+					size="sm"
+					className={cn(PANEL_HEADER_BUTTON, "ml-auto")}
+					disabled={busy}
+					onClick={() => void run(startReview, { kind: "review", from: "live" })}
 				>
 					<IconRocket className="size-3.5" />
 					Publish
@@ -324,10 +355,80 @@ function ArticlePanelActions() {
 	);
 }
 
-/** Panel action buttons, in the header button style. */
-const PANEL_ACTION = "w-fit gap-1 text-xs p-1 px-1.5 h-auto rounded-lg";
+/**
+ * The panel while reviewing before publishing (main area shows the changes against Live): what goes live, where, and
+ * one confirm. Like WordPress's pre-publish sidebar.
+ */
+function ArticleReviewPanel({ articleId }: { articleId: string }) {
+	const { items, collections } = useKnowledgeBaseContext();
+	const { view, setView, isPublished, publishing, confirmPublish } = useArticleView();
+	const { run } = useViewAction();
+	const article = items.find((item) => item.id === articleId) ?? null;
+	if (!article) return null;
+	const next = isPublished ? (article.publishedVersion ?? 0) + 1 : 1;
+	const visibility = getVisibilityOptions().find((option) => option.id === article.visible);
+	const collection = collections.find((c) => c.id === article.collectionId);
+	const back = () => setView({ kind: view.kind === "review" ? view.from : "live" });
+	return (
+		<div className="flex flex-col gap-2">
+			<p className="p-1 text-xs text-muted-foreground">
+				{isPublished ? `The highlighted changes go live as version ${next}.` : "This goes live as version 1."}
+			</p>
+			<span className={FIELD_ROW}>
+				{visibility?.icon}
+				{visibility?.label}
+				{visibility?.description && <span className="text-muted-foreground">{visibility.description}</span>}
+			</span>
+			<span className={FIELD_ROW}>
+				<IconFolder className="h-4 w-4 text-muted-foreground" />
+				{collection?.name ?? "Collection"}
+			</span>
+			<div className="flex items-center gap-2 border-t pt-2">
+				<Button
+					variant="default"
+					size="sm"
+					className="h-7 gap-1.5 text-xs"
+					disabled={publishing}
+					onClick={() => void run(confirmPublish, { kind: "live" })}
+				>
+					<IconRocket className="size-3.5" />
+					{publishing ? "Publishing..." : `Publish version ${next}`}
+				</Button>
+				<Button variant="ghost" size="sm" className="h-7 text-xs" disabled={publishing} onClick={back}>
+					Cancel
+				</Button>
+			</div>
+		</div>
+	);
+}
 
-function ArticleDetailsPanel({ articleId }: { articleId: string }) {
+/** Publish button under the fields while editing. */
+function ArticleDraftPublish() {
+	const { canPublish, hasChanges, isPublished, startReview } = useArticleView();
+	const { busy, run } = useViewAction();
+	if (!canPublish || !hasChanges) return null;
+	return (
+		<div className="border-t pt-2">
+			<Button
+				variant="primary"
+				size="sm"
+				className={PANEL_HEADER_BUTTON}
+				disabled={busy}
+				onClick={() => void run(startReview, { kind: "review", from: "draft" })}
+			>
+				<IconRocket className="size-3.5" />
+				{isPublished ? "Publish changes" : "Publish"}
+			</Button>
+		</div>
+	);
+}
+
+/**
+ * The article's fields as panel rows (visibility, collection, slug, tags), like the task and release panels.
+ * `details` (Live, the Details tab): the status row first and who/when last. `draft` (the panel while editing): what
+ * readers see first and Publish last.
+ */
+function ArticleDetailsPanel({ articleId, mode }: { articleId: string; mode: "details" | "draft" }) {
 	const { organization, collections, tags, items, access, actions } = useKnowledgeBaseContext();
 	const tagActions = useKbTagActions(organization.id);
 	const article = items.find((item) => item.id === articleId) ?? null;
@@ -335,7 +436,6 @@ function ArticleDetailsPanel({ articleId }: { articleId: string }) {
 	const draftQuery = useKbDraftQuery(organization.id, articleId);
 	if (!article) return null;
 
-	const statusConfig = ARTICLE_STATUS_CONFIG[getArticleStatus(article)];
 	const updatedAt = getArticleUpdatedAt(article);
 	const memberUser = (id: string | null | undefined) =>
 		id ? (organization.members.find((member) => member.user?.id === id)?.user ?? null) : null;
@@ -354,15 +454,15 @@ function ArticleDetailsPanel({ articleId }: { articleId: string }) {
 
 	return (
 		<div className="flex flex-col gap-2">
-			<ArticlePanelActions />
-			<span className={FIELD_ROW}>
-				{statusConfig.icon("h-4 w-4")}
-				{statusConfig.label}
-				{article.hasUnpublishedChanges && <span className="text-muted-foreground">Unpublished changes</span>}
-				{article.publishedAt && !isArticleLive(article) && (
-					<span className="text-muted-foreground">Not public</span>
-				)}
-			</span>
+			{mode === "details" ? (
+				<ArticleStatusRow article={article} />
+			) : (
+				<p className="p-1 text-xs text-muted-foreground">
+					{article.publishedAt
+						? `Readers see version ${article.publishedVersion} until you publish.`
+						: "Not published yet. Readers can't see it until you publish."}
+				</p>
+			)}
 
 			<ComboBox
 				value={article.visible}
@@ -452,33 +552,37 @@ function ArticleDetailsPanel({ articleId }: { articleId: string }) {
 				}
 			/>
 
-			<div className="flex flex-col gap-2 border-t pt-2">
-				<MetaRow date={article.createdAt}>
-					Written by <KbActorLabel actor={article.author} />
-				</MetaRow>
-				{updatedAt && (
-					<MetaRow date={updatedAt}>
-						Edited {formatDateCompact(updatedAt)}
-						{editedBy && (
-							<>
-								{" "}
-								by <KbActorLabel actor={editedBy} />
-							</>
-						)}
+			{mode === "draft" ? (
+				<ArticleDraftPublish />
+			) : (
+				<div className="flex flex-col gap-2 border-t pt-2">
+					<MetaRow date={article.createdAt}>
+						Written by <KbActorLabel actor={article.author} />
 					</MetaRow>
-				)}
-				{article.publishedAt && (
-					<MetaRow date={article.publishedAt}>
-						Published {formatDateCompact(article.publishedAt)}
-						{publishedBy && (
-							<>
-								{" "}
-								by <KbActorLabel actor={publishedBy} />
-							</>
-						)}
-					</MetaRow>
-				)}
-			</div>
+					{updatedAt && (
+						<MetaRow date={updatedAt}>
+							Edited {formatDateCompact(updatedAt)}
+							{editedBy && (
+								<>
+									{" "}
+									by <KbActorLabel actor={editedBy} />
+								</>
+							)}
+						</MetaRow>
+					)}
+					{article.publishedAt && (
+						<MetaRow date={article.publishedAt}>
+							Published {formatDateCompact(article.publishedAt)}
+							{publishedBy && (
+								<>
+									{" "}
+									by <KbActorLabel actor={publishedBy} />
+								</>
+							)}
+						</MetaRow>
+					)}
+				</div>
+			)}
 		</div>
 	);
 }
@@ -546,7 +650,7 @@ const STATUS_TEXT: Record<KbDraftStatus, string> = {
 const ARTICLE_PANEL_ID = "kb-article-panel";
 
 /** The article title, shared by the draft's input and the read-only views so it doesn't jump between them. */
-const TITLE_CLASS = "text-2xl font-bold md:text-2xl";
+const TITLE_CLASS = "text-2xl leading-8 font-bold md:text-2xl md:leading-8";
 
 /** Header buttons, matching the other page headers. `active` gets the accent fill, like the panel toggle. */
 const HEADER_BUTTON = "w-fit gap-1 text-xs p-1 h-auto rounded-lg";
@@ -629,6 +733,13 @@ export default function KnowledgeBaseArticlePage({ articleId }: { articleId: str
 	);
 
 	const hasUnpublishedEdits = !!article?.hasUnpublishedChanges || draft.status === "unsaved";
+	// Only shown while saving or when something's wrong.
+	const draftStatus =
+		draft.status === "saved" || draft.status === "loading"
+			? null
+			: draft.status === "error" && draft.error
+				? draft.error
+				: STATUS_TEXT[draft.status];
 	const actions = useMemo(
 		() => ({
 			restoreVersion: editable ? restoreVersion : null,
@@ -638,6 +749,7 @@ export default function KnowledgeBaseArticlePage({ articleId }: { articleId: str
 			canPublish: !!article && editable && access.canPublish,
 			hasChanges: !isPublished || hasUnpublishedEdits,
 			publishing,
+			draftStatus,
 			saveDraft,
 			startReview,
 			confirmPublish,
@@ -650,6 +762,7 @@ export default function KnowledgeBaseArticlePage({ articleId }: { articleId: str
 			article,
 			access.canPublish,
 			publishing,
+			draftStatus,
 			saveDraft,
 			startReview,
 			confirmPublish,
@@ -707,21 +820,45 @@ function ArticlePage({
 	}, [view.kind, reviewDoc, setView]);
 
 	// Memoized: `Page` re-applies the panel config whenever this object changes, and this page re-renders on panel
-	// state changes, so an inline literal would loop.
-	const panels = useMemo(
-		() => ({
-			right: {
-				id: ARTICLE_PANEL_ID,
-				defaultOpen: true,
-				tabs: [
-					{ id: "details", label: "Details", content: <ArticleDetailsPanel articleId={articleId} /> },
-					{ id: "history", label: "History", content: <ArticleHistoryPanel articleId={articleId} /> },
-					{ id: "feedback", label: "Feedback", content: <ArticleFeedbackPanel articleId={articleId} /> },
-				],
-			},
-		}),
-		[articleId]
-	);
+	// state changes, so an inline literal would loop. Tabs, header and content are set per view below.
+	const panels = useMemo(() => ({ right: { id: ARTICLE_PANEL_ID, defaultOpen: true } }), []);
+
+	// The panel follows the view, like the public board's Peek: tabs on Live, and on the draft, review or an old
+	// version the tabs give way to a header saying where you are, with that view's actions.
+	const versionNumber = view.kind === "version" ? view.version : null;
+	useEffect(() => {
+		if (!panel.isRegistered) return;
+		const id = ARTICLE_PANEL_ID;
+		if (view.kind === "live") {
+			sidebarActions.setTabs(id, [
+				{ id: "details", label: "Details", content: <ArticleDetailsPanel articleId={articleId} mode="details" /> },
+				{ id: "history", label: "History", content: <ArticleHistoryPanel articleId={articleId} /> },
+				{ id: "feedback", label: "Feedback", content: <ArticleFeedbackPanel articleId={articleId} /> },
+			]);
+			sidebarActions.setPanelHeader(id, { actions: <ArticleEditAction /> });
+			return;
+		}
+		sidebarActions.setTabs(id, []);
+		if (view.kind === "draft") {
+			sidebarActions.setPanelHeader(id, {
+				icon: <IconPencil className="size-4" />,
+				title: editable ? "Editing draft" : "Draft",
+				actions: <ArticleDraftHeaderActions />,
+				showClose: false,
+			});
+			sidebarActions.setPanelContent(id, <ArticleDetailsPanel articleId={articleId} mode="draft" />, "draft");
+		} else if (view.kind === "review") {
+			sidebarActions.setPanelHeader(id, { icon: <ArticleReviewBack />, title: "Publish changes" });
+			sidebarActions.setPanelContent(id, <ArticleReviewPanel articleId={articleId} />, "review");
+		} else if (versionNumber !== null) {
+			sidebarActions.setPanelHeader(id, {
+				icon: <ArticleVersionBack />,
+				title: `Version ${versionNumber}`,
+				actions: <RestoreVersionButton version={versionNumber} />,
+			});
+			sidebarActions.setPanelContent(id, <ArticleHistoryPanel articleId={articleId} />, "version");
+		}
+	}, [panel.isRegistered, view.kind, versionNumber, articleId, editable]);
 
 	const upsertArticle = (row: KbAdminArticle) => setArticles((prev) => upsertArticles(prev, [row]));
 
@@ -739,30 +876,9 @@ function ArticlePage({
 	const conflictAuthor = draft.conflict?.updatedBy
 		? organization.members.find((member) => member.user?.id === draft.conflict?.updatedBy)?.user
 		: null;
-	const statusText = draft.status === "error" && draft.error ? draft.error : STATUS_TEXT[draft.status];
 	const isPublished = !!article?.publishedAt;
 	const canDiscard = editable && isPublished && !!draft.draft?.publishedContent && !!article?.hasUnpublishedChanges;
 	const hasMenu = canDiscard || (isPublished && access.canPublish) || access.canDeleteArticles;
-
-	// Toolbar, like the board's: a muted readout on the left; actions for an open version on the right. Editing
-	// and publishing are in the panel.
-	const readout =
-		view.kind === "live"
-			? `Live · version ${article?.publishedVersion}${article?.publishedAt ? `, published ${formatDateCompact(article.publishedAt)}` : ""}`
-			: view.kind === "review"
-				? isPublished
-					? "Publishing · what changes from Live"
-					: "Publishing · the first version"
-				: `Draft · ${isPublished ? "readers see Live until you publish" : "not published yet"}${
-						editable && statusText && draft.status !== "saved" ? ` · ${statusText}` : ""
-					}`;
-	const toolbarLeft =
-		view.kind === "version" ? (
-			<ArticleVersionSummary articleId={articleId} version={view.version} />
-		) : (
-			<span className="truncate text-xs text-muted-foreground">{readout}</span>
-		);
-	const toolbarRight = view.kind === "version" ? <ArticleVersionActions version={view.version} /> : null;
 
 	const header = (
 		<>
@@ -867,7 +983,6 @@ function ArticlePage({
 					</>
 				)}
 			</PageHeader.Identity>
-			{article && <PageHeader.Toolbar className="border-b-0" left={toolbarLeft} right={toolbarRight} />}
 		</>
 	);
 
@@ -875,7 +990,7 @@ function ArticlePage({
 		<Page header={header} className="h-full" panels={panels}>
 			<div className="h-full overflow-y-auto">
 				{article ? (
-					<SubWrapper style="compact" top={false} className="max-w-4xl gap-3">
+					<SubWrapper style="compact" className="max-w-4xl gap-3">
 						{readOnlyReason && <p className="text-xs text-muted-foreground">{readOnlyReason}</p>}
 						{view.kind === "draft" && editable ? (
 							<InlineText
@@ -895,9 +1010,9 @@ function ArticlePage({
 								onSave={(title) => actions.updateArticle(article.id, { title })}
 							/>
 						) : (
-							<p className={cn(TITLE_CLASS, "py-2", !article.title && "text-muted-foreground")}>
+							<div className={cn(TITLE_CLASS, "py-2", !article.title && "text-muted-foreground")}>
 								{article.title || "Untitled"}
-							</p>
+							</div>
 						)}
 						{view.kind === "version" ? (
 							<ArticleVersionView articleId={article.id} version={view.version} />
