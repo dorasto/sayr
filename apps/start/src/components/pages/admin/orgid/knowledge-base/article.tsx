@@ -791,7 +791,7 @@ function ArticlePage({
 		<Page header={header} className="h-full" panels={panels}>
 			<div className="h-full overflow-y-auto">
 				{article ? (
-					<SubWrapper style="compact" className="max-w-4xl gap-3">
+					<SubWrapper style="compact" top={false} className="max-w-4xl gap-3">
 						{readOnlyReason && <p className="text-xs text-muted-foreground">{readOnlyReason}</p>}
 						<InlineText
 							value={article.title}
