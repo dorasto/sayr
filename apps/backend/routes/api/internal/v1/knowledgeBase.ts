@@ -1,10 +1,11 @@
+import { randomUUID } from "node:crypto";
 import {
 	createKbArticle,
 	createKbCollection,
 	db,
-	discardBlankKbArticle,
 	deleteKbArticle,
 	deleteKbCollection,
+	discardBlankKbArticle,
 	getKbAdminArticle,
 	getKbAdminArticles,
 	getKbCollection,
@@ -24,7 +25,6 @@ import {
 import { checkKnowledgeBaseWrite, type KbWriteAction } from "@repo/edition";
 import { generateSlug } from "@repo/util";
 import { and, eq } from "drizzle-orm";
-import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import type { AppEnv } from "@/index";
 import { findClientBysseId, sseBroadcastToRoom } from "@/routes/events";
