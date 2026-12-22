@@ -2,25 +2,31 @@ import { randomUUID } from "node:crypto";
 import {
 	createKbArticle,
 	createKbCollection,
+	createKbTag,
 	db,
 	deleteKbArticle,
 	deleteKbCollection,
+	deleteKbTag,
 	discardBlankKbArticle,
 	getKbAdminArticle,
 	getKbAdminArticles,
 	getKbCollection,
 	getKbUsage,
 	isKbSlugTaken,
+	isKbTagNameTaken,
 	isOrganizationMember,
 	listKbArticlesForAdmin,
 	listKbCollections,
+	listKbTagArticleIds,
 	listKbTags,
 	nextKbPosition,
 	reorderKbArticles,
 	reorderKbCollections,
 	schema,
+	setKbArticleTags,
 	updateKbArticle,
 	updateKbCollection,
+	updateKbTag,
 } from "@repo/database";
 import { checkKnowledgeBaseWrite, type KbWriteAction } from "@repo/edition";
 import { generateSlug } from "@repo/util";
@@ -44,6 +50,7 @@ import { traceOrgPermissionCheck } from "@/util";
  *  - articles (create, rename, move, reorder): knowledgeBase.editDrafts
  *  - article visibility: knowledgeBase.publishDrafts as well, since it changes what's public
  *  - deleting an article: knowledgeBase.manageCollections
+ *  - tags (create, edit, delete): knowledgeBase.manageTags; setting an article's tags: knowledgeBase.editDrafts
  */
 
 export const apiRouteAdminKnowledgeBase = new Hono<AppEnv>();
@@ -72,6 +79,12 @@ async function broadcastCollections(orgId: string, sseClientId?: string) {
 async function broadcastArticles(orgId: string, articleIds: string[], sseClientId?: string) {
 	const articles = await getKbAdminArticles(orgId, articleIds);
 	if (articles.length) broadcast(orgId, sseClientId, "UPDATE_KB_ARTICLES", articles);
+}
+
+async function broadcastTags(orgId: string, sseClientId?: string) {
+	const tags = await listKbTags(orgId);
+	broadcast(orgId, sseClientId, "UPDATE_KB_TAGS", tags);
+	return tags;
 }
 
 /** The plan check for a write. Returns an error response, or null when allowed. */
@@ -518,4 +531,174 @@ apiRouteAdminKnowledgeBase.delete("/article/delete", async (c) => {
 	}
 	broadcast(orgId, sseClientId, "DELETE_KB_ARTICLE", { id: articleId });
 	return c.json({ success: true });
+});
+
+// ─── Tags (SAY-121) ──────────────────────────────────────────────────────────
+
+const TAG_NAME_ERROR = "A tag needs a name of up to 100 characters.";
+
+function tagName(value: unknown) {
+	const name = typeof value === "string" ? value.trim() : "";
+	return name && name.length <= 100 ? name : null;
+}
+
+function tagColor(value: unknown) {
+	return typeof value === "string" && value.length <= 64 ? value : undefined;
+}
+
+apiRouteAdminKnowledgeBase.post("/tag/create", async (c) => {
+	const recordWideError = c.get("recordWideError");
+	const session = c.get("session");
+	const { org_id: orgId, sseClientId, name: rawName, color, visible } = await c.req.json();
+
+	if (!(await traceOrgPermissionCheck(session?.userId || "", orgId, "knowledgeBase.manageTags"))) {
+		return c.json(denied("manage tags"), 401);
+	}
+	const name = tagName(rawName);
+	if (!name) return c.json({ success: false, error: TAG_NAME_ERROR }, 400);
+	const visibility: Visibility = isVisibility(visible) ? visible : "public";
+	const blocked = await planCheck(orgId, { type: "editTag", visibility });
+	if (blocked) return c.json({ success: false, ...blocked }, 403);
+	if (await isKbTagNameTaken(orgId, name)) {
+		return c.json({ success: false, error: "There's already a tag with that name." }, 400);
+	}
+
+	try {
+		const tag = await createKbTag(orgId, { name, color: tagColor(color) ?? "#cccccc", visible: visibility });
+		const tags = await broadcastTags(orgId, sseClientId);
+		return c.json({ success: true, data: { tag, tags } });
+	} catch (err) {
+		await recordWideError({
+			name: "kb.tag.create.failed",
+			error: err,
+			code: "KB_TAG_CREATE_FAILED",
+			message: "Failed to create knowledge base tag",
+			contextData: { orgId, name },
+		});
+		return c.json({ success: false, error: "Failed to create tag" }, 500);
+	}
+});
+
+apiRouteAdminKnowledgeBase.patch("/tag/update", async (c) => {
+	const recordWideError = c.get("recordWideError");
+	const session = c.get("session");
+	const { org_id: orgId, sseClientId, tag_id: tagId, name: rawName, color, visible } = await c.req.json();
+
+	if (!(await traceOrgPermissionCheck(session?.userId || "", orgId, "knowledgeBase.manageTags"))) {
+		return c.json(denied("manage tags"), 401);
+	}
+	const current = await db.query.kbTag.findFirst({
+		where: and(eq(schema.kbTag.organizationId, orgId), eq(schema.kbTag.id, tagId)),
+	});
+	if (!current) return c.json({ success: false, error: "Tag not found" }, 404);
+
+	const patch: { name?: string; color?: string; visible?: Visibility } = {};
+	if (rawName !== undefined) {
+		const name = tagName(rawName);
+		if (!name) return c.json({ success: false, error: TAG_NAME_ERROR }, 400);
+		if (name !== current.name && (await isKbTagNameTaken(orgId, name, tagId))) {
+			return c.json({ success: false, error: "There's already a tag with that name." }, 400);
+		}
+		patch.name = name;
+	}
+	if (color !== undefined) patch.color = tagColor(color);
+	if (visible !== undefined) {
+		if (!isVisibility(visible)) return c.json({ success: false, error: "Invalid visibility" }, 400);
+		patch.visible = visible;
+	}
+	const blocked = await planCheck(orgId, {
+		type: "editTag",
+		visibility: current.visible,
+		nextVisibility: patch.visible,
+	});
+	if (blocked) return c.json({ success: false, ...blocked }, 403);
+
+	try {
+		const tag = await updateKbTag(orgId, tagId, patch);
+		const tags = await broadcastTags(orgId, sseClientId);
+		// Article rows carry their tags' name, color and visibility.
+		await broadcastArticles(orgId, await listKbTagArticleIds(orgId, tagId), sseClientId);
+		return c.json({ success: true, data: { tag, tags } });
+	} catch (err) {
+		await recordWideError({
+			name: "kb.tag.update.failed",
+			error: err,
+			code: "KB_TAG_UPDATE_FAILED",
+			message: "Failed to update knowledge base tag",
+			contextData: { orgId, tagId },
+		});
+		return c.json({ success: false, error: "Failed to update tag" }, 500);
+	}
+});
+
+apiRouteAdminKnowledgeBase.delete("/tag/delete", async (c) => {
+	const recordWideError = c.get("recordWideError");
+	const session = c.get("session");
+	const { org_id: orgId, sseClientId, tag_id: tagId } = await c.req.json();
+
+	if (!(await traceOrgPermissionCheck(session?.userId || "", orgId, "knowledgeBase.manageTags"))) {
+		return c.json(denied("manage tags"), 401);
+	}
+	try {
+		const result = await deleteKbTag(orgId, tagId);
+		if (!result) return c.json({ success: false, error: "Tag not found" }, 404);
+		const tags = await broadcastTags(orgId, sseClientId);
+		await broadcastArticles(orgId, result.articleIds, sseClientId);
+		return c.json({ success: true, data: { tags, articleIds: result.articleIds } });
+	} catch (err) {
+		await recordWideError({
+			name: "kb.tag.delete.failed",
+			error: err,
+			code: "KB_TAG_DELETE_FAILED",
+			message: "Failed to delete knowledge base tag",
+			contextData: { orgId, tagId },
+		});
+		return c.json({ success: false, error: "Failed to delete tag" }, 500);
+	}
+});
+
+/** Replaces an article's tags. */
+apiRouteAdminKnowledgeBase.post("/article/tags", async (c) => {
+	const recordWideError = c.get("recordWideError");
+	const session = c.get("session");
+	const userId = session?.userId || "";
+	const { org_id: orgId, sseClientId, article_id: articleId, tag_ids: tagIds } = await c.req.json();
+
+	if (!(await traceOrgPermissionCheck(userId, orgId, "knowledgeBase.editDrafts"))) {
+		return c.json(denied("edit articles"), 401);
+	}
+	if (!Array.isArray(tagIds) || !tagIds.every((id) => typeof id === "string")) {
+		return c.json({ success: false, error: "tag_ids must be a list of tag ids" }, 400);
+	}
+	const current = await db.query.kbArticle.findFirst({
+		where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)),
+		columns: { id: true, visible: true },
+		with: { collection: { columns: { visible: true } } },
+	});
+	if (!current) return c.json({ success: false, error: "Article not found" }, 404);
+	const blocked = await planCheck(orgId, {
+		type: "editArticle",
+		visibility: current.visible,
+		collectionVisibility: current.collection.visible,
+	});
+	if (blocked) return c.json({ success: false, ...blocked }, 403);
+
+	try {
+		await setKbArticleTags(orgId, articleId, tagIds, userId || null);
+	} catch (err) {
+		if (err instanceof Error && err.message === "Tag not found in this organization") {
+			return c.json({ success: false, error: "One of those tags doesn't exist." }, 400);
+		}
+		await recordWideError({
+			name: "kb.article.tags.failed",
+			error: err,
+			code: "KB_ARTICLE_TAGS_FAILED",
+			message: "Failed to set knowledge base article tags",
+			contextData: { orgId, articleId },
+		});
+		return c.json({ success: false, error: "Failed to update tags" }, 500);
+	}
+	const row = await getKbAdminArticle(orgId, articleId);
+	if (row) broadcast(orgId, sseClientId, "UPDATE_KB_ARTICLES", [row]);
+	return c.json({ success: true, data: row });
 });

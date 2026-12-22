@@ -279,6 +279,11 @@ export type ServerEventMessage =
 			type: "DELETE_KB_ARTICLE";
 			data: { id: string };
 	  })
+	// The full tag list (SAY-121). Articles whose tags changed arrive separately as UPDATE_KB_ARTICLES.
+	| (BaseMessage & {
+			type: "UPDATE_KB_TAGS";
+			data: schema.kbTagType[];
+	  })
 	| (BaseMessage & {
 			type: "UPDATE_RELEASE_STATUS_UPDATES";
 			data: { releaseId: string };

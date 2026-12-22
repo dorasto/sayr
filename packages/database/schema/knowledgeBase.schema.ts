@@ -188,6 +188,8 @@ export const kbTag = table(
 			.references(() => organization.id, { onDelete: "cascade" }),
 		name: v.varchar("name", { length: 100 }).notNull(),
 		color: v.varchar("color").default("#cccccc"),
+		// Private tags are only shown to members: never on the public knowledge base or in the unauthenticated API.
+		visible: kbVisibleEnum("visible").default("public").notNull(),
 		createdAt: v.timestamp("created_at").$defaultFn(() => new Date()),
 	},
 	(t) => [v.unique("kb_tag_org_name_unique").on(t.organizationId, t.name)]

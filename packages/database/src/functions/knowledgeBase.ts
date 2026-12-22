@@ -170,7 +170,7 @@ export async function listKbArticles(
 
 /** An article as the admin list shows it (SAY-120): no content, plus tags, author and the unpublished-changes flag. */
 export type KbAdminArticle = Omit<schema.kbArticleType, "publishedContent"> & {
-	tags: Pick<schema.kbTagType, "id" | "name" | "color">[];
+	tags: Pick<schema.kbTagType, "id" | "name" | "color" | "visible">[];
 	author: { id: string; name: string; displayName: string | null; image: string | null } | null;
 	draftUpdatedAt: Date | null;
 	/** Published, and the draft has been saved since. */
@@ -180,7 +180,7 @@ export type KbAdminArticle = Omit<schema.kbArticleType, "publishedContent"> & {
 const adminArticleQuery = {
 	columns: { publishedContent: false },
 	with: {
-		tags: { with: { tag: { columns: { id: true, name: true, color: true } } } },
+		tags: { with: { tag: { columns: { id: true, name: true, color: true, visible: true } } } },
 		author: { columns: { id: true, name: true, displayName: true, image: true } },
 		draft: { columns: { updatedAt: true } },
 	},
@@ -610,6 +610,61 @@ export async function listKbTags(orgId: string) {
 		where: eq(schema.kbTag.organizationId, orgId),
 		orderBy: asc(schema.kbTag.name),
 	});
+}
+
+type KbTagInput = Pick<schema.kbTagType, "name" | "color" | "visible">;
+
+/** Whether another tag in the org already has this name (names are unique per org). */
+export async function isKbTagNameTaken(orgId: string, name: string, exceptId?: string) {
+	const rows = await db.query.kbTag.findMany({
+		columns: { id: true },
+		where: and(eq(schema.kbTag.organizationId, orgId), eq(schema.kbTag.name, name)),
+	});
+	return rows.some((row) => row.id !== exceptId);
+}
+
+export async function createKbTag(orgId: string, input: KbTagInput) {
+	const [row] = await db
+		.insert(schema.kbTag)
+		.values({ organizationId: orgId, ...input })
+		.returning();
+	return row ?? null;
+}
+
+export async function updateKbTag(orgId: string, tagId: string, patch: Partial<KbTagInput>) {
+	const [row] = await db
+		.update(schema.kbTag)
+		.set(patch)
+		.where(and(eq(schema.kbTag.organizationId, orgId), eq(schema.kbTag.id, tagId)))
+		.returning();
+	return row ?? null;
+}
+
+/**
+ * Deletes a tag. It comes off every article (the join rows cascade); article content and drafts are untouched.
+ * Returns the ids of the articles that had it, so callers can refresh them.
+ */
+export async function deleteKbTag(orgId: string, tagId: string) {
+	return db.transaction(async (tx) => {
+		const tagged = await tx.query.kbArticleTag.findMany({
+			columns: { articleId: true },
+			where: and(eq(schema.kbArticleTag.organizationId, orgId), eq(schema.kbArticleTag.tagId, tagId)),
+		});
+		const deleted = await tx
+			.delete(schema.kbTag)
+			.where(and(eq(schema.kbTag.organizationId, orgId), eq(schema.kbTag.id, tagId)))
+			.returning({ id: schema.kbTag.id });
+		return deleted.length ? { articleIds: tagged.map((t) => t.articleId) } : null;
+	});
+}
+
+/** Ids of the articles that have this tag. */
+export async function listKbTagArticleIds(orgId: string, tagId: string) {
+	const rows = await db.query.kbArticleTag.findMany({
+		columns: { articleId: true },
+		where: and(eq(schema.kbArticleTag.organizationId, orgId), eq(schema.kbArticleTag.tagId, tagId)),
+	});
+	return rows.map((row) => row.articleId);
 }
 
 /** Replaces an article's tags, logging the change. Tags from other organizations are rejected. */
