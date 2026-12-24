@@ -505,6 +505,9 @@ export function parseChannel(channel: string): Record<string, string> {
  * // "Hello World"
  * ```
  */
+/** Longest feedback message a reader can leave on a knowledge base article (SAY-128). Shared by the API and the UI. */
+export const KB_FEEDBACK_MAX_LENGTH = 1000;
+
 /**
  * Formats a number into a compact, human-readable string with suffix.
  *

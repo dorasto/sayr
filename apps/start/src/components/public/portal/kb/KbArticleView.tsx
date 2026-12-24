@@ -8,6 +8,7 @@ import { BoardPageBar } from "@/components/public/portal/board/BoardPageBar";
 import { DESCRIPTION_PROSE } from "@/components/public/portal/post/prose";
 import { getAdjacentArticles } from "@/lib/portal/kb";
 import type { PublicKbArticleResult, PublicKbArticleSummary } from "@/lib/serverFunctions/publicKnowledgeBase";
+import { KbArticleFeedback } from "./KbArticleFeedback";
 import { KbArticleNoScript } from "./KbArticleNoScript";
 import { KbArticleRail } from "./KbArticleRail";
 import { KbBackLinkLabel, kbBackLinkClass } from "./KbBackLink";
@@ -105,6 +106,8 @@ export function KbArticleView({ orgSlug, article, collection, siblings }: KbArti
 						// biome-ignore lint/security/noDangerouslySetInnerHtml: sanitised server-side HTML of the published copy
 						dangerouslySetInnerHTML={{ __html: article.html }}
 					/>
+
+					<KbArticleFeedback articleId={article.id} />
 
 					<KbPrevNext orgSlug={orgSlug} collectionSlug={collection.slug} previous={previous} next={next} />
 				</article>
