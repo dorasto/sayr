@@ -105,6 +105,9 @@ export const kbArticleDraft = table("kb_article_draft", {
 		.notNull()
 		.references(() => organization.id, { onDelete: "cascade" }),
 	content: v.jsonb("content").$type<NodeJSON>(),
+	// A title change waiting to be published; null when it's the live title. Only used once the article has been
+	// published: before that nothing is live, so the article's own title is edited directly.
+	title: v.varchar("title", { length: 300 }),
 	revision: v.integer("revision").notNull().default(0),
 	updatedBy: v.text("updated_by").references(() => user.id, { onDelete: "set null" }),
 	updatedAt: v.timestamp("updated_at").$defaultFn(() => new Date()),

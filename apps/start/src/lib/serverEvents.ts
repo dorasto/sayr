@@ -301,6 +301,8 @@ export type ServerEventMessage =
 			data: {
 				articleId: string;
 				content: NodeJSON | null;
+				/** A title change waiting to be published, or null. */
+				title: string | null;
 				revision: number;
 				updatedBy: string | null;
 				updatedAt: string;

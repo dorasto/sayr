@@ -293,7 +293,10 @@ export function useKbArticleDraft({
 	// revision check and asks what to keep.
 	const handlers: WSMessageHandler<ServerEventMessage> = {
 		UPDATE_KB_DRAFT: (msg) => {
-			if (msg.data.articleId !== articleId || msg.data.revision <= revisionRef.current) return;
+			if (msg.data.articleId !== articleId) return;
+			// The title saves on its own (no new revision), so it's taken whatever the revision says.
+			patchCache({ title: msg.data.title });
+			if (msg.data.revision <= revisionRef.current) return;
 			patchCache({
 				content: msg.data.content,
 				revision: msg.data.revision,
@@ -333,7 +336,7 @@ export function useKbArticleDraft({
 			setError(result.error ?? "Couldn't discard the draft.");
 			return false;
 		}
-		patchCache({ content: result.data.content, revision: result.data.revision });
+		patchCache({ content: result.data.content, title: result.data.title, revision: result.data.revision });
 		setArticles((prev) =>
 			prev.map((a) =>
 				a.id === articleId ? { ...a, draftUpdatedAt: a.publishedAt, hasUnpublishedChanges: false } : a
@@ -356,13 +359,16 @@ export function useKbArticleDraft({
 
 	/** Replaces the editor with a draft the server returned (restoring a version). */
 	const replaceWith = useCallback(
-		(next: { content: NodeJSON | null; revision: number }) => {
+		(next: { content: NodeJSON | null; title: string | null; revision: number }) => {
 			debouncedSave.cancel();
-			patchCache({ content: next.content, revision: next.revision });
+			patchCache({ content: next.content, title: next.title, revision: next.revision });
 			loadServerDraft(next);
 		},
 		[debouncedSave, patchCache, loadServerDraft]
 	);
+
+	/** Records a title change waiting to be published (null when it's the live title), after the server took it. */
+	const setPendingTitle = useCallback((title: string | null) => patchCache({ title }), [patchCache]);
 
 	const hasContent = useCallback(() => hasAnyContent(contentRef.current), []);
 	const currentContent = useCallback(
@@ -387,6 +393,7 @@ export function useKbArticleDraft({
 		discard,
 		settle,
 		replaceWith,
+		setPendingTitle,
 		/** Refetches the draft and the published content (after a publish). Doesn't touch the editor. */
 		refresh: query.refetch,
 		/** True while there's content here the server doesn't have yet. */

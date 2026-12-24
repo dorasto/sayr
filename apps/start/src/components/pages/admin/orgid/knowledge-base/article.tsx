@@ -691,9 +691,11 @@ export default function KnowledgeBaseArticlePage({ articleId }: { articleId: str
 				return false;
 			}
 			replaceWith(result.data);
+			const row = result.data.article;
+			if (row) setArticles((prev) => upsertArticles(prev, [row]));
 			return true;
 		},
-		[organization.id, articleId, sseClientId, replaceWith]
+		[organization.id, articleId, sseClientId, replaceWith, setArticles]
 	);
 
 	const hasUnpublishedEdits = !!article?.hasUnpublishedChanges || draft.status === "unsaved";
@@ -837,6 +839,9 @@ function ArticlePage({
 	const canDiscard = editable && isPublished && !!draft.draft?.publishedContent && !!article?.hasUnpublishedChanges;
 	const hasMenu = canDiscard || (isPublished && access.canPublish) || access.canDeleteArticles;
 	const onDraft = !!article && view.kind === "draft";
+	// The draft's title: a change waiting to be published, or the live one. Live and old versions show the live title.
+	const draftTitle = (isPublished ? draft.draft?.title : null) ?? article?.title ?? "";
+	const shownTitle = view.kind === "draft" || view.kind === "review" ? draftTitle : (article?.title ?? "");
 
 	const header = (
 		<>
@@ -973,12 +978,12 @@ function ArticlePage({
 						{readOnlyReason && <p className="text-xs text-muted-foreground">{readOnlyReason}</p>}
 						{view.kind === "draft" && editable ? (
 							<InlineText
-								value={article.title}
+								value={draftTitle}
 								maxLength={300}
 								disabled={false}
 								allowEmpty
 								placeholder="Untitled"
-								autoFocus={!article.title}
+								autoFocus={!draftTitle}
 								className={cn(
 									TITLE_CLASS,
 									"h-auto border-none bg-transparent px-0 shadow-none focus-visible:ring-0 dark:bg-transparent"
@@ -986,11 +991,19 @@ function ArticlePage({
 								onDraftChange={(next) => {
 									titleDraft.current = next;
 								}}
-								onSave={(title) => actions.updateArticle(article.id, { title })}
+								onSave={async (title) => {
+									const ok = await actions.updateArticle(article.id, { title });
+									// Published: the title waits in the draft (the server keeps it there too).
+									if (ok && isPublished) {
+										const next = title.trim();
+										draft.setPendingTitle(next === article.title ? null : next);
+									}
+									return ok;
+								}}
 							/>
 						) : (
-							<div className={cn(TITLE_CLASS, "py-2", !article.title && "text-muted-foreground")}>
-								{article.title || "Untitled"}
+							<div className={cn(TITLE_CLASS, "py-2", !shownTitle && "text-muted-foreground")}>
+								{shownTitle || "Untitled"}
 							</div>
 						)}
 						{view.kind === "version" ? (

@@ -540,6 +540,47 @@ export async function saveKbArticleDraft(
 	return current ? { ok: false, reason: "conflict", draft: current } : { ok: false, reason: "not_found" };
 }
 
+/**
+ * Changes the title of a published article in its draft, so it only goes live on the next publish. Doesn't move the
+ * draft's revision: the title saves on its own and mustn't make a content save in flight look like a conflict.
+ */
+export async function setKbArticleDraftTitle(orgId: string, articleId: string, title: string, userId: string | null) {
+	return db.transaction(async (tx) => {
+		const article = await tx.query.kbArticle.findFirst({
+			where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)),
+			columns: { title: true, publishedContent: true, publishedAt: true },
+			with: { draft: { columns: { content: true } } },
+		});
+		if (!article?.draft) return null;
+		const pending = title === article.title ? null : title;
+		const [draft] = await tx
+			.update(schema.kbArticleDraft)
+			.set({
+				title: pending,
+				updatedBy: userId,
+				updatedAt: draftUpdatedAt(article, { content: article.draft.content, title: pending }),
+			})
+			.where(eq(schema.kbArticleDraft.articleId, articleId))
+			.returning();
+		return draft ?? null;
+	});
+}
+
+/**
+ * When a draft that's just been written counts as changed: now, unless it's exactly what's live (same content, no
+ * pending title), in which case the published time, since `hasUnpublishedChanges` compares the two times.
+ */
+function draftUpdatedAt(
+	article: { publishedContent: NodeJSON | null; publishedAt: Date | null },
+	draft: { content: NodeJSON | null; title: string | null }
+): Date {
+	const matchesLive =
+		!!article.publishedAt &&
+		draft.title === null &&
+		JSON.stringify(draft.content) === JSON.stringify(article.publishedContent);
+	return matchesLive && article.publishedAt ? article.publishedAt : new Date();
+}
+
 /** The shared draft plus what's needed to compare it with the live article. Admin only. */
 export async function getKbArticleDraft(orgId: string, articleId: string) {
 	const article = await db.query.kbArticle.findFirst({
@@ -551,6 +592,8 @@ export async function getKbArticleDraft(orgId: string, articleId: string) {
 	return {
 		articleId: article.id,
 		content: article.draft.content,
+		/** A title change waiting to be published, or null. */
+		title: article.draft.title,
 		revision: article.draft.revision,
 		updatedBy: article.draft.updatedBy,
 		updatedAt: article.draft.updatedAt,
@@ -577,6 +620,7 @@ export async function discardKbArticleDraft(orgId: string, articleId: string, us
 			.update(schema.kbArticleDraft)
 			.set({
 				content: article.publishedContent,
+				title: null,
 				revision: sql`${schema.kbArticleDraft.revision} + 1`,
 				updatedBy: userId,
 				// The published time, not now: the draft is that version again, and `hasUnpublishedChanges`
@@ -613,18 +657,31 @@ export async function publishKbArticle(
 
 		const now = new Date();
 		const version = article.publishedVersion + 1;
+		const title = draft.title ?? article.title;
 		await tx.insert(schema.kbArticleVersion).values({
 			organizationId: orgId,
 			articleId,
 			version,
-			title: article.title,
+			title,
 			content: draft.content,
 			publishedBy: userId,
 			publishedAt: now,
 		});
+		if (title !== article.title) {
+			await tx.insert(schema.kbArticleChange).values({
+				organizationId: orgId,
+				articleId,
+				actorId: userId,
+				field: "title",
+				fromValue: article.title,
+				toValue: title,
+			});
+		}
+		await tx.update(schema.kbArticleDraft).set({ title: null }).where(eq(schema.kbArticleDraft.articleId, articleId));
 		const [row] = await tx
 			.update(schema.kbArticle)
 			.set({
+				title,
 				publishedContent: draft.content,
 				publishedAt: now,
 				publishedBy: userId,
@@ -637,14 +694,35 @@ export async function publishKbArticle(
 	});
 }
 
-/** Takes an article off the public page. Its draft and version history are kept. */
+/**
+ * Takes an article off the public page. Its draft and version history are kept. A title waiting in the draft becomes
+ * the article's title, since with nothing live the title is edited directly again.
+ */
 export async function unpublishKbArticle(orgId: string, articleId: string) {
-	const [row] = await db
-		.update(schema.kbArticle)
-		.set({ publishedContent: null, publishedAt: null, publishedBy: null, updatedAt: new Date() })
-		.where(and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)))
-		.returning();
-	return row ?? null;
+	return db.transaction(async (tx) => {
+		const draft = await tx.query.kbArticleDraft.findFirst({
+			where: and(eq(schema.kbArticleDraft.organizationId, orgId), eq(schema.kbArticleDraft.articleId, articleId)),
+			columns: { title: true },
+		});
+		if (draft?.title) {
+			await tx
+				.update(schema.kbArticleDraft)
+				.set({ title: null })
+				.where(eq(schema.kbArticleDraft.articleId, articleId));
+		}
+		const [row] = await tx
+			.update(schema.kbArticle)
+			.set({
+				...(draft?.title ? { title: draft.title } : {}),
+				publishedContent: null,
+				publishedAt: null,
+				publishedBy: null,
+				updatedAt: new Date(),
+			})
+			.where(and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)))
+			.returning();
+		return row ?? null;
+	});
 }
 
 /** Published versions, newest first, without their content (see `getKbArticleVersion`). */
@@ -668,7 +746,10 @@ export async function getKbArticleVersion(orgId: string, articleId: string, vers
 	return row ?? null;
 }
 
-/** Copies a published version's content into the draft. Nothing goes live until the draft is published again. */
+/**
+ * Copies a published version's content and title into the draft. Nothing goes live until the draft is published
+ * again. Restoring the version that's live leaves the draft counting as unchanged.
+ */
 export async function restoreKbArticleVersion(
 	orgId: string,
 	articleId: string,
@@ -684,13 +765,20 @@ export async function restoreKbArticleVersion(
 			),
 		});
 		if (!snapshot) return null;
+		const article = await tx.query.kbArticle.findFirst({
+			where: eq(schema.kbArticle.id, articleId),
+			columns: { title: true, publishedContent: true, publishedAt: true },
+		});
+		if (!article) return null;
+		const title = snapshot.title === article.title ? null : snapshot.title;
 		const [draft] = await tx
 			.update(schema.kbArticleDraft)
 			.set({
 				content: snapshot.content,
+				title,
 				revision: sql`${schema.kbArticleDraft.revision} + 1`,
 				updatedBy: userId,
-				updatedAt: new Date(),
+				updatedAt: draftUpdatedAt(article, { content: snapshot.content, title }),
 			})
 			.where(eq(schema.kbArticleDraft.articleId, articleId))
 			.returning();

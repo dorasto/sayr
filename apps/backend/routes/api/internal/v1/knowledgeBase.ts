@@ -33,6 +33,7 @@ import {
 	restoreKbArticleVersion,
 	saveKbArticleDraft,
 	schema,
+	setKbArticleDraftTitle,
 	setKbArticleTags,
 	unpublishKbArticle,
 	updateKbArticle,
@@ -58,7 +59,8 @@ import { traceOrgPermissionCheck } from "@/util";
  *
  * Permissions:
  *  - collections (create, edit, reorder, delete, move their articles): knowledgeBase.manageCollections
- *  - articles (create, rename, move, reorder): knowledgeBase.editDrafts
+ *  - articles (create, rename, move, reorder): knowledgeBase.editDrafts. Renaming a published article changes its
+ *    draft; the new title goes live with the next publish.
  *  - article visibility: knowledgeBase.publishDrafts as well, since it changes what's public
  *  - deleting an article: knowledgeBase.manageCollections
  *  - tags (create, edit, delete): knowledgeBase.manageTags; setting an article's tags: knowledgeBase.editDrafts
@@ -93,6 +95,23 @@ async function broadcastCollections(orgId: string, sseClientId?: string) {
 async function broadcastArticles(orgId: string, articleIds: string[], sseClientId?: string) {
 	const articles = await getKbAdminArticles(orgId, articleIds);
 	if (articles.length) broadcast(orgId, sseClientId, "UPDATE_KB_ARTICLES", articles);
+}
+
+/** Tells other editors the shared draft changed (saved, discarded, restored, or its title changed). */
+function broadcastDraft(
+	orgId: string,
+	sseClientId: string | undefined,
+	articleId: string,
+	draft: schema.kbArticleDraftType
+) {
+	broadcast(orgId, sseClientId, "UPDATE_KB_DRAFT", {
+		articleId,
+		content: draft.content,
+		title: draft.title,
+		revision: draft.revision,
+		updatedBy: draft.updatedBy,
+		updatedAt: draft.updatedAt,
+	});
 }
 
 async function broadcastTags(orgId: string, sseClientId?: string) {
@@ -445,18 +464,22 @@ apiRouteAdminKnowledgeBase.patch("/article/update", async (c) => {
 	}
 	const current = await db.query.kbArticle.findFirst({
 		where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)),
-		columns: { id: true, slug: true, visible: true, collectionId: true },
+		columns: { id: true, slug: true, visible: true, collectionId: true, publishedAt: true },
 		with: { collection: { columns: { visible: true } } },
 	});
 	if (!current) return c.json({ success: false, error: "Article not found" }, 404);
 
 	const patch: Parameters<typeof updateKbArticle>[2] = {};
+	// A published article's new title waits in the draft until the next publish, so editing doesn't change what
+	// readers see.
+	let draftTitle: string | undefined;
 	if (title !== undefined) {
 		const name = typeof title === "string" ? title.trim() : "";
 		if (name.length > 300) {
 			return c.json({ success: false, error: "Article titles can be up to 300 characters." }, 400);
 		}
-		patch.title = name;
+		if (current.publishedAt) draftTitle = name;
+		else patch.title = name;
 		// First title on an article still using its id as the slug: give it a readable one.
 		if (name && slug === undefined && current.slug === current.id) {
 			patch.slug = await freeSlug(orgId, "article", name, articleId);
@@ -499,7 +522,11 @@ apiRouteAdminKnowledgeBase.patch("/article/update", async (c) => {
 	if (blocked) return c.json({ success: false, ...blocked }, 403);
 
 	try {
-		await updateKbArticle(orgId, articleId, patch, userId || null);
+		if (Object.keys(patch).length) await updateKbArticle(orgId, articleId, patch, userId || null);
+		if (draftTitle !== undefined) {
+			const draft = await setKbArticleDraftTitle(orgId, articleId, draftTitle, userId || null);
+			if (draft) broadcastDraft(orgId, sseClientId, articleId, draft);
+		}
 		const row = await getKbAdminArticle(orgId, articleId);
 		if (row) broadcast(orgId, sseClientId, "UPDATE_KB_ARTICLES", [row]);
 		return c.json({ success: true, data: row });
@@ -782,13 +809,7 @@ apiRouteAdminKnowledgeBase.post("/article/draft/save", async (c) => {
 			);
 		}
 		const { draft } = result;
-		broadcast(orgId, sseClientId, "UPDATE_KB_DRAFT", {
-			articleId,
-			content: draft.content,
-			revision: draft.revision,
-			updatedBy: draft.updatedBy,
-			updatedAt: draft.updatedAt,
-		});
+		broadcastDraft(orgId, sseClientId, articleId, draft);
 		await broadcastArticles(orgId, [articleId], sseClientId);
 		return c.json({ success: true, data: { revision: draft.revision, updatedAt: draft.updatedAt } });
 	} catch (err) {
@@ -814,15 +835,9 @@ apiRouteAdminKnowledgeBase.post("/article/draft/discard", async (c) => {
 	}
 	const draft = await discardKbArticleDraft(orgId, articleId, userId || null);
 	if (!draft) return c.json({ success: false, error: "This article hasn't been published yet." }, 400);
-	broadcast(orgId, sseClientId, "UPDATE_KB_DRAFT", {
-		articleId,
-		content: draft.content,
-		revision: draft.revision,
-		updatedBy: draft.updatedBy,
-		updatedAt: draft.updatedAt,
-	});
+	broadcastDraft(orgId, sseClientId, articleId, draft);
 	await broadcastArticles(orgId, [articleId], sseClientId);
-	return c.json({ success: true, data: { content: draft.content, revision: draft.revision } });
+	return c.json({ success: true, data: { content: draft.content, title: draft.title, revision: draft.revision } });
 });
 
 // ─── Publishing (SAY-123) ────────────────────────────────────────────────────
@@ -956,15 +971,18 @@ apiRouteAdminKnowledgeBase.post("/article/restore", async (c) => {
 
 	const draft = await restoreKbArticleVersion(orgId, articleId, version, userId || null);
 	if (!draft) return c.json({ success: false, error: "Version not found" }, 404);
-	broadcast(orgId, sseClientId, "UPDATE_KB_DRAFT", {
-		articleId,
-		content: draft.content,
-		revision: draft.revision,
-		updatedBy: draft.updatedBy,
-		updatedAt: draft.updatedAt,
-	});
+	broadcastDraft(orgId, sseClientId, articleId, draft);
 	await broadcastArticles(orgId, [articleId], sseClientId);
-	return c.json({ success: true, data: { content: draft.content, revision: draft.revision } });
+	// The article row too: restoring what's live leaves the draft unchanged, and this tab isn't sent the broadcast.
+	return c.json({
+		success: true,
+		data: {
+			content: draft.content,
+			title: draft.title,
+			revision: draft.revision,
+			article: await getKbAdminArticle(orgId, articleId),
+		},
+	});
 });
 
 // ─── Feedback (SAY-128) ──────────────────────────────────────────────────────

@@ -217,7 +217,7 @@ export function saveKbArticleDraftAction(
 
 /** Puts the draft back to the published content. */
 export function discardKbArticleDraftAction(orgId: string, articleId: string, sseClientId: string) {
-	return request<{ content: NodeJSON; revision: number }>("POST", "/article/draft/discard", {
+	return request<{ content: NodeJSON; title: string | null; revision: number }>("POST", "/article/draft/discard", {
 		org_id: orgId,
 		sseClientId,
 		article_id: articleId,
@@ -265,12 +265,16 @@ export function getKbArticleVersionAction(orgId: string, articleId: string, vers
 
 /** Copies a published version into the draft. */
 export function restoreKbArticleVersionAction(orgId: string, articleId: string, version: number, sseClientId: string) {
-	return request<{ content: NodeJSON; revision: number }>("POST", "/article/restore", {
-		org_id: orgId,
-		sseClientId,
-		article_id: articleId,
-		version,
-	});
+	return request<{ content: NodeJSON; title: string | null; revision: number; article: KbAdminArticle | null }>(
+		"POST",
+		"/article/restore",
+		{
+			org_id: orgId,
+			sseClientId,
+			article_id: articleId,
+			version,
+		}
+	);
 }
 
 // ─── Feedback (SAY-128) ──────────────────────────────────────────────────────
