@@ -32,7 +32,6 @@ import {
 	IconArrowBackUp,
 	IconArrowLeft,
 	IconBook,
-	IconDeviceFloppy,
 	IconDots,
 	IconEyeOff,
 	IconFolder,
@@ -254,40 +253,59 @@ function useViewAction() {
 	return { busy, run };
 }
 
-/** Tab bar action on Live: open the draft. */
+/** Tab bar action on Live: open the draft. A small amber dot when the draft has changes that aren't live yet. */
 function ArticleEditAction() {
-	const { editable, setView } = useArticleView();
+	const { editable, hasUnpublishedEdits, setView } = useArticleView();
 	if (!editable) return null;
 	return (
 		<Button
 			variant="primary"
 			size="sm"
 			className={cn(PANEL_HEADER_BUTTON, "bg-transparent")}
+			tooltipText={hasUnpublishedEdits ? "The draft has changes that aren't published" : undefined}
+			tooltipSide="bottom"
 			onClick={() => setView({ kind: "draft" })}
 		>
 			<IconPencil className="size-3.5" />
 			Edit
+			{hasUnpublishedEdits && <span className="size-1.5 rounded-full bg-primary" />}
 		</Button>
 	);
 }
 
-/** Header actions while editing: the save status (only while saving or when something's wrong), and Save draft. */
-function ArticleDraftHeaderActions() {
-	const { editable, draftStatus, saveDraft } = useArticleView();
+/**
+ * Page header actions on the draft: the save status (only while saving or when something's wrong), Back to live (saves first; the draft also saves itself a few
+ * seconds after you stop typing), and Publish for people who can publish.
+ */
+function ArticleDraftBarActions() {
+	const { editable, isPublished, canPublish, hasChanges, draftStatus, saveDraft, startReview, setView } =
+		useArticleView();
 	const { busy, run } = useViewAction();
 	return (
 		<>
-			{draftStatus && <span className="truncate px-1 text-xs text-muted-foreground">{draftStatus}</span>}
-			{editable && (
+			{editable && draftStatus && <span className="truncate px-1 text-xs text-muted-foreground">{draftStatus}</span>}
+			{isPublished && (
 				<Button
 					variant="primary"
 					size="sm"
-					className={PANEL_HEADER_BUTTON}
+					className={cn(HEADER_BUTTON, "bg-transparent")}
 					disabled={busy}
-					onClick={() => void run(saveDraft, { kind: "live" })}
+					onClick={() => (editable ? void run(saveDraft, { kind: "live" }) : setView({ kind: "live" }))}
 				>
-					<IconDeviceFloppy className="size-3.5" />
-					Save draft
+					<IconArrowLeft className="size-3.5" />
+					Back to live
+				</Button>
+			)}
+			{canPublish && hasChanges && (
+				<Button
+					variant="default"
+					size="sm"
+					className={HEADER_BUTTON}
+					disabled={busy}
+					onClick={() => void run(startReview, { kind: "review", from: "draft" })}
+				>
+					<IconRocket className="size-3.5" />
+					Publish
 				</Button>
 			)}
 		</>
@@ -323,35 +341,15 @@ function ArticleVersionBack() {
 	return <PanelBackButton onClick={() => setView({ kind: "live" })} />;
 }
 
-/** The Details tab's first row on Live: status, the live version, and Publish when the draft has changes. */
+/** The Details tab's first row: just the article's status. The draft being ahead shows as the dot on Edit. */
 function ArticleStatusRow({ article }: { article: ArticleItem }) {
-	const { canPublish, hasChanges, startReview } = useArticleView();
-	const { busy, run } = useViewAction();
 	const statusConfig = ARTICLE_STATUS_CONFIG[getArticleStatus(article)];
 	return (
-		<div className="flex items-center gap-2">
-			<span className={FIELD_ROW}>
-				{statusConfig.icon("h-4 w-4")}
-				{statusConfig.label}
-				{article.publishedAt && <span className="text-muted-foreground">v{article.publishedVersion}</span>}
-				{article.hasUnpublishedChanges && <span className="text-muted-foreground">Unpublished changes</span>}
-				{article.publishedAt && !isArticleLive(article) && (
-					<span className="text-muted-foreground">Not public</span>
-				)}
-			</span>
-			{canPublish && hasChanges && (
-				<Button
-					variant="primary"
-					size="sm"
-					className={cn(PANEL_HEADER_BUTTON, "ml-auto")}
-					disabled={busy}
-					onClick={() => void run(startReview, { kind: "review", from: "live" })}
-				>
-					<IconRocket className="size-3.5" />
-					Publish
-				</Button>
-			)}
-		</div>
+		<span className={FIELD_ROW}>
+			{statusConfig.icon("h-4 w-4")}
+			{statusConfig.label}
+			{article.publishedAt && !isArticleLive(article) && <span className="text-muted-foreground">Not public</span>}
+		</span>
 	);
 }
 
@@ -402,33 +400,11 @@ function ArticleReviewPanel({ articleId }: { articleId: string }) {
 	);
 }
 
-/** Publish button under the fields while editing. */
-function ArticleDraftPublish() {
-	const { canPublish, hasChanges, isPublished, startReview } = useArticleView();
-	const { busy, run } = useViewAction();
-	if (!canPublish || !hasChanges) return null;
-	return (
-		<div className="border-t pt-2">
-			<Button
-				variant="primary"
-				size="sm"
-				className={PANEL_HEADER_BUTTON}
-				disabled={busy}
-				onClick={() => void run(startReview, { kind: "review", from: "draft" })}
-			>
-				<IconRocket className="size-3.5" />
-				{isPublished ? "Publish changes" : "Publish"}
-			</Button>
-		</div>
-	);
-}
-
 /**
- * The article's fields as panel rows (visibility, collection, slug, tags), like the task and release panels.
- * `details` (Live, the Details tab): the status row first and who/when last. `draft` (the panel while editing): what
- * readers see first and Publish last.
+ * The Details tab: status, the article's fields as panel rows (visibility, collection, slug, tags), like the task and
+ * release panels, then who/when. The same on Live and on the draft.
  */
-function ArticleDetailsPanel({ articleId, mode }: { articleId: string; mode: "details" | "draft" }) {
+function ArticleDetailsPanel({ articleId }: { articleId: string }) {
 	const { organization, collections, tags, items, access, actions } = useKnowledgeBaseContext();
 	const tagActions = useKbTagActions(organization.id);
 	const article = items.find((item) => item.id === articleId) ?? null;
@@ -454,15 +430,7 @@ function ArticleDetailsPanel({ articleId, mode }: { articleId: string; mode: "de
 
 	return (
 		<div className="flex flex-col gap-2">
-			{mode === "details" ? (
-				<ArticleStatusRow article={article} />
-			) : (
-				<p className="p-1 text-xs text-muted-foreground">
-					{article.publishedAt
-						? `Readers see version ${article.publishedVersion} until you publish.`
-						: "Not published yet. Readers can't see it until you publish."}
-				</p>
-			)}
+			<ArticleStatusRow article={article} />
 
 			<ComboBox
 				value={article.visible}
@@ -552,37 +520,33 @@ function ArticleDetailsPanel({ articleId, mode }: { articleId: string; mode: "de
 				}
 			/>
 
-			{mode === "draft" ? (
-				<ArticleDraftPublish />
-			) : (
-				<div className="flex flex-col gap-2 border-t pt-2">
-					<MetaRow date={article.createdAt}>
-						Written by <KbActorLabel actor={article.author} />
+			<div className="flex flex-col gap-2 border-t pt-2">
+				<MetaRow date={article.createdAt}>
+					Written by <KbActorLabel actor={article.author} />
+				</MetaRow>
+				{updatedAt && (
+					<MetaRow date={updatedAt}>
+						Edited {formatDateCompact(updatedAt)}
+						{editedBy && (
+							<>
+								{" "}
+								by <KbActorLabel actor={editedBy} />
+							</>
+						)}
 					</MetaRow>
-					{updatedAt && (
-						<MetaRow date={updatedAt}>
-							Edited {formatDateCompact(updatedAt)}
-							{editedBy && (
-								<>
-									{" "}
-									by <KbActorLabel actor={editedBy} />
-								</>
-							)}
-						</MetaRow>
-					)}
-					{article.publishedAt && (
-						<MetaRow date={article.publishedAt}>
-							Published {formatDateCompact(article.publishedAt)}
-							{publishedBy && (
-								<>
-									{" "}
-									by <KbActorLabel actor={publishedBy} />
-								</>
-							)}
-						</MetaRow>
-					)}
-				</div>
-			)}
+				)}
+				{article.publishedAt && (
+					<MetaRow date={article.publishedAt}>
+						Published {formatDateCompact(article.publishedAt)}
+						{publishedBy && (
+							<>
+								{" "}
+								by <KbActorLabel actor={publishedBy} />
+							</>
+						)}
+					</MetaRow>
+				)}
+			</div>
 		</div>
 	);
 }
@@ -823,31 +787,24 @@ function ArticlePage({
 	// state changes, so an inline literal would loop. Tabs, header and content are set per view below.
 	const panels = useMemo(() => ({ right: { id: ARTICLE_PANEL_ID, defaultOpen: true } }), []);
 
-	// The panel follows the view, like the public board's Peek: tabs on Live, and on the draft, review or an old
-	// version the tabs give way to a header saying where you are, with that view's actions.
+	// The panel follows the view, like the public board's Peek: Details/History/Feedback tabs on Live and on the draft
+	// (the page header says you're on the draft), and on the review or an old version the tabs give way to a header
+	// saying where you are, with that view's actions.
 	const versionNumber = view.kind === "version" ? view.version : null;
 	useEffect(() => {
 		if (!panel.isRegistered) return;
 		const id = ARTICLE_PANEL_ID;
-		if (view.kind === "live") {
+		if (view.kind === "live" || view.kind === "draft") {
 			sidebarActions.setTabs(id, [
-				{ id: "details", label: "Details", content: <ArticleDetailsPanel articleId={articleId} mode="details" /> },
+				{ id: "details", label: "Details", content: <ArticleDetailsPanel articleId={articleId} /> },
 				{ id: "history", label: "History", content: <ArticleHistoryPanel articleId={articleId} /> },
 				{ id: "feedback", label: "Feedback", content: <ArticleFeedbackPanel articleId={articleId} /> },
 			]);
-			sidebarActions.setPanelHeader(id, { actions: <ArticleEditAction /> });
+			sidebarActions.setPanelHeader(id, view.kind === "live" ? { actions: <ArticleEditAction /> } : {});
 			return;
 		}
 		sidebarActions.setTabs(id, []);
-		if (view.kind === "draft") {
-			sidebarActions.setPanelHeader(id, {
-				icon: <IconPencil className="size-4" />,
-				title: editable ? "Editing draft" : "Draft",
-				actions: <ArticleDraftHeaderActions />,
-				showClose: false,
-			});
-			sidebarActions.setPanelContent(id, <ArticleDetailsPanel articleId={articleId} mode="draft" />, "draft");
-		} else if (view.kind === "review") {
+		if (view.kind === "review") {
 			sidebarActions.setPanelHeader(id, { icon: <ArticleReviewBack />, title: "Publish changes" });
 			sidebarActions.setPanelContent(id, <ArticleReviewPanel articleId={articleId} />, "review");
 		} else if (versionNumber !== null) {
@@ -858,7 +815,7 @@ function ArticlePage({
 			});
 			sidebarActions.setPanelContent(id, <ArticleHistoryPanel articleId={articleId} />, "version");
 		}
-	}, [panel.isRegistered, view.kind, versionNumber, articleId, editable]);
+	}, [panel.isRegistered, view.kind, versionNumber, articleId]);
 
 	const upsertArticle = (row: KbAdminArticle) => setArticles((prev) => upsertArticles(prev, [row]));
 
@@ -879,12 +836,16 @@ function ArticlePage({
 	const isPublished = !!article?.publishedAt;
 	const canDiscard = editable && isPublished && !!draft.draft?.publishedContent && !!article?.hasUnpublishedChanges;
 	const hasMenu = canDiscard || (isPublished && access.canPublish) || access.canDeleteArticles;
+	const onDraft = !!article && view.kind === "draft";
 
 	const header = (
 		<>
 			<PageHeader.Identity
+				// On the draft the header turns amber and says so, so it's never mistaken for what readers see.
+				className={cn(onDraft && "border-primary/30 bg-primary/5")}
 				actions={
 					<div className="flex items-center gap-1">
+						{onDraft && <ArticleDraftBarActions />}
 						{article && hasMenu && (
 							<DropdownMenu>
 								<DropdownMenuTrigger
@@ -949,37 +910,55 @@ function ArticlePage({
 					</div>
 				}
 			>
-				<Link to="/$orgId" params={{ orgId: organization.id }}>
-					<Button variant={"primary"} className="w-fit text-xs p-1 h-auto rounded-lg bg-transparent" size={"sm"}>
-						<Avatar className="h-4 w-4">
-							<AvatarImage
-								src={organization.logo ? ensureCdnUrl(organization.logo) : ""}
-								alt={organization.name}
-							/>
-							<AvatarFallback className="rounded-md uppercase text-xs">
-								<IconUsers className="h-3 w-3" />
-							</AvatarFallback>
-						</Avatar>
-						<span>{organization.name}</span>
-					</Button>
-				</Link>
-				<span className="text-muted-foreground text-xs">/</span>
-				<Link to="/$orgId/knowledge-base" params={{ orgId: organization.id }}>
-					<Button
-						variant={"primary"}
-						className="w-fit text-xs p-1 h-auto rounded-lg bg-transparent gap-1"
-						size={"sm"}
-					>
-						<IconBook className="size-3.5 text-muted-foreground" />
-						<span>Knowledge base</span>
-					</Button>
-				</Link>
-				{article && (
-					<>
-						<span className="text-muted-foreground text-xs">/</span>
-						<span className={cn("min-w-0 truncate px-1 text-xs", !article.title && "text-muted-foreground")}>
-							{article.title || "Untitled"}
+				{onDraft ? (
+					<span className="flex min-w-0 items-center gap-1.5 px-1 text-xs">
+						<IconPencil className="size-3.5 shrink-0 text-primary" />
+						<span className="shrink-0 font-medium">{editable ? "Editing draft" : "Draft"}</span>
+						<span className="truncate text-muted-foreground">
+							{isPublished ? "· readers still see the live version" : "· not published yet"}
 						</span>
+					</span>
+				) : (
+					<>
+						<Link to="/$orgId" params={{ orgId: organization.id }}>
+							<Button
+								variant={"primary"}
+								className="w-fit text-xs p-1 h-auto rounded-lg bg-transparent"
+								size={"sm"}
+							>
+								<Avatar className="h-4 w-4">
+									<AvatarImage
+										src={organization.logo ? ensureCdnUrl(organization.logo) : ""}
+										alt={organization.name}
+									/>
+									<AvatarFallback className="rounded-md uppercase text-xs">
+										<IconUsers className="h-3 w-3" />
+									</AvatarFallback>
+								</Avatar>
+								<span>{organization.name}</span>
+							</Button>
+						</Link>
+						<span className="text-muted-foreground text-xs">/</span>
+						<Link to="/$orgId/knowledge-base" params={{ orgId: organization.id }}>
+							<Button
+								variant={"primary"}
+								className="w-fit text-xs p-1 h-auto rounded-lg bg-transparent gap-1"
+								size={"sm"}
+							>
+								<IconBook className="size-3.5 text-muted-foreground" />
+								<span>Knowledge base</span>
+							</Button>
+						</Link>
+						{article && (
+							<>
+								<span className="text-muted-foreground text-xs">/</span>
+								<span
+									className={cn("min-w-0 truncate px-1 text-xs", !article.title && "text-muted-foreground")}
+								>
+									{article.title || "Untitled"}
+								</span>
+							</>
+						)}
 					</>
 				)}
 			</PageHeader.Identity>
