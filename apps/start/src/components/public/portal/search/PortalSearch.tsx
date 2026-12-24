@@ -53,7 +53,7 @@ export function PortalSearch({ orgSlug, orgId, orgShortId }: PortalSearchProps) 
 			</Button>
 
 			<CommandDialog open={open} onOpenChange={setOpen} commandProps={{ shouldFilter: false, loop: true }}>
-				<DialogTitle className="sr-only">Search posts and releases</DialogTitle>
+				<DialogTitle className="sr-only">Search</DialogTitle>
 				{open && <SearchPalette orgSlug={orgSlug} orgId={orgId} orgShortId={orgShortId} onClose={close} />}
 			</CommandDialog>
 		</>

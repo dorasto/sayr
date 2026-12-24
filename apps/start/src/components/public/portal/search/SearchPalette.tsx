@@ -1,10 +1,20 @@
 import { CommandGroup, CommandInput, CommandItem, CommandList } from "@repo/ui/components/command";
 import { formatCount, formatTaskKey } from "@repo/util";
-import { IconArrowBack, IconArrowsUpDown, IconChevronUp, IconLoader2, IconPlus, IconRocket } from "@tabler/icons-react";
+import {
+	IconArrowBack,
+	IconArrowsUpDown,
+	IconChevronUp,
+	IconFileText,
+	IconLoader2,
+	IconPlus,
+	IconRocket,
+} from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { usePublicOrganizationLayoutOptional } from "@/contexts/publicContextOrg";
 import { usePortalSearch } from "@/hooks/portal/usePortalSearch";
 import { newPostLink } from "../board/new-post-path";
+import { useKbSearch } from "../kb/use-kb-search";
 import { ReleaseStatusChip } from "../releases/ReleaseStatusChip";
 import { StatusChip } from "../ui/StatusChip";
 import { Highlight } from "./Highlight";
@@ -25,12 +35,18 @@ interface SearchPaletteProps {
 export function SearchPalette({ orgSlug, orgId, orgShortId, onClose }: SearchPaletteProps) {
 	const navigate = useNavigate();
 	const [rawQuery, setRawQuery] = useState("");
-	const { posts, releases, query, isEmptyQuery, isSearching, isError } = usePortalSearch(
-		orgId,
-		orgSlug,
-		orgShortId,
-		rawQuery
-	);
+	const {
+		posts,
+		releases,
+		query,
+		isEmptyQuery,
+		isSearching: isSearchingPosts,
+		isError,
+	} = usePortalSearch(orgId, orgSlug, orgShortId, rawQuery);
+	const hasKnowledgeBase = usePublicOrganizationLayoutOptional()?.hasKnowledgeBase ?? false;
+	const kb = useKbSearch(orgSlug, rawQuery, { enabled: hasKnowledgeBase });
+	const articles = kb.hits;
+	const isSearching = isSearchingPosts || kb.isSearching;
 
 	// Each call site passes its own `navigate(...)` so the router can type-check that route's params.
 	const go = (navigation: () => Promise<void>) => {
@@ -38,13 +54,13 @@ export function SearchPalette({ orgSlug, orgId, orgShortId, onClose }: SearchPal
 		void navigation();
 	};
 
-	const visibleCount = posts.length + releases.length;
+	const visibleCount = articles.length + posts.length + releases.length;
 	const isWaiting = !isEmptyQuery && isSearching && visibleCount === 0;
 
 	return (
 		<>
 			<CommandInput
-				placeholder="Search posts and releases"
+				placeholder={hasKnowledgeBase ? "Search articles, posts and releases" : "Search posts and releases"}
 				value={rawQuery}
 				onValueChange={setRawQuery}
 				badge={
@@ -64,6 +80,38 @@ export function SearchPalette({ orgSlug, orgId, orgShortId, onClose }: SearchPal
 					</div>
 				)}
 				{isWaiting && <div className="py-6 text-center text-muted-foreground text-sm">Searching...</div>}
+
+				{/* First: an answer in the knowledge base is what someone about to post usually needs. */}
+				{articles.length > 0 && (
+					<CommandGroup heading="Articles">
+						{articles.map((article) => (
+							<CommandItem
+								key={article.id}
+								value={`article-${article.id}`}
+								onSelect={() =>
+									go(() =>
+										navigate({
+											to: "/orgs/$orgSlug/kb/$collectionSlug/$articleSlug",
+											params: {
+												orgSlug,
+												collectionSlug: article.collection.slug,
+												articleSlug: article.slug,
+											},
+										})
+									)
+								}
+							>
+								<IconFileText aria-hidden className="text-muted-foreground" stroke={1.75} />
+								<span className="min-w-0 flex-1 truncate">
+									<Highlight text={article.title} query={query} />
+								</span>
+								<span className="hidden max-w-40 shrink-0 truncate text-muted-foreground text-xs sm:block">
+									{article.collection.name}
+								</span>
+							</CommandItem>
+						))}
+					</CommandGroup>
+				)}
 
 				{posts.length > 0 && (
 					<CommandGroup heading={isEmptyQuery ? "Popular posts" : "Posts"}>

@@ -53,7 +53,7 @@ export default function AdminCommand() {
 	const [viewStack, setViewStack] = React.useState<string[]>(["root"]);
 	const [search, setSearch] = React.useState("");
 	const commands = useCommandRegistry();
-	const { results: searchResults, isSearching } = useCommandSearch(search, open);
+	const { results: searchResults, articleResults, isSearching } = useCommandSearch(search, open);
 
 	const activeView = viewStack[viewStack.length - 1] || "root";
 	const activeGroups = commands[activeView] || [];
@@ -183,7 +183,7 @@ export default function AdminCommand() {
 		});
 	}, [isAssignmentMode, taskAssignmentContext, assignmentResults]);
 
-	const hasSearchResults = searchResults.length > 0;
+	const hasSearchResults = searchResults.length > 0 || articleResults.length > 0;
 
 	return (
 		<>
@@ -264,20 +264,23 @@ export default function AdminCommand() {
 						</>
 					) : (
 						<>
-							{/* Server-side cross-org task search results */}
-							{hasSearchResults && (
-								<>
-									<CommandGroup heading="Tasks">
-										{searchResults.map((item) => renderCommandItem(item, handleSelect))}
-									</CommandGroup>
-									{activeGroups.length > 0 && <CommandSeparator />}
-								</>
+							{/* Server-side cross-org task and article search results */}
+							{searchResults.length > 0 && (
+								<CommandGroup heading="Tasks">
+									{searchResults.map((item) => renderCommandItem(item, handleSelect))}
+								</CommandGroup>
 							)}
+							{articleResults.length > 0 && (
+								<CommandGroup heading="Knowledge base">
+									{articleResults.map((item) => renderCommandItem(item, handleSelect))}
+								</CommandGroup>
+							)}
+							{hasSearchResults && activeGroups.length > 0 && <CommandSeparator />}
 
 							{isSearching && !hasSearchResults && search.length >= 2 && (
 								<div className="flex items-center justify-center gap-2 py-4 text-muted-foreground text-sm">
 									<IconLoader2 className="h-4 w-4 animate-spin" />
-									<span>Searching tasks...</span>
+									<span>Searching...</span>
 								</div>
 							)}
 

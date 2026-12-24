@@ -1,11 +1,12 @@
 "use client";
 
 import { formatTaskKey } from "@repo/util";
-import { IconCircleFilled } from "@tabler/icons-react";
+import { IconCircleFilled, IconFileText } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { statusConfig } from "@/components/tasks/shared/config";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { type KbSearchResult, searchKnowledgeBase } from "@/lib/fetches/searchKnowledgeBase";
 import { searchTasks, type TaskSearchResult } from "@/lib/fetches/searchTasks";
 import type { CommandItem } from "@/types/command";
 
@@ -13,16 +14,17 @@ const DEBOUNCE_MS = 300;
 const MIN_QUERY_LENGTH = 2;
 
 /**
- * Hook that provides debounced server-side task search for the command palette.
+ * Hook that provides debounced server-side task and knowledge base article search for the command palette.
  * Transforms search results into CommandItem format for rendering.
  *
  * @param query - Current search input value
  * @param isOpen - Whether the command palette is open (skip search when closed)
- * @returns Object with search results as CommandItems and loading state
+ * @returns Tasks and articles as CommandItems, and loading state
  */
 export function useCommandSearch(query: string, isOpen: boolean) {
 	const navigate = useNavigate();
 	const [results, setResults] = useState<CommandItem[]>([]);
+	const [articleResults, setArticleResults] = useState<CommandItem[]>([]);
 	const [isSearching, setIsSearching] = useState(false);
 	const debouncedQuery = useDebouncedValue(query, DEBOUNCE_MS);
 
@@ -75,10 +77,37 @@ export function useCommandSearch(query: string, isOpen: boolean) {
 		[navigate]
 	);
 
+	const transformArticle = useCallback(
+		(result: KbSearchResult): CommandItem => ({
+			id: `search-kb-article-${result.id}`,
+			label: result.title || "Untitled article",
+			icon: <IconFileText className="h-4 w-4 shrink-0 opacity-60" aria-hidden="true" />,
+			// The server matched on the body too, so give cmdk's client-side filter the snippet as well as the title.
+			value: `${result.title} ${result.collection.name} ${result.organizationName}`,
+			keywords: `article knowledge base kb ${result.collection.name} ${result.organizationName} ${result.snippet ?? ""}`,
+			metadata: (
+				<span className="flex items-center gap-1.5">
+					<span className="text-xs text-muted-foreground bg-accent px-1.5 py-0.5 rounded">
+						{result.organizationName}
+					</span>
+					<span className="text-xs text-muted-foreground">{result.collection.name}</span>
+				</span>
+			),
+			action: () => {
+				navigate({
+					to: "/$orgId/kb/$collectionId/$articleId",
+					params: { orgId: result.organizationId, collectionId: result.collection.id, articleId: result.id },
+				});
+			},
+		}),
+		[navigate]
+	);
+
 	useEffect(() => {
 		// Clear results when palette closes or the debounced query is too short
 		if (!isOpen || debouncedQuery.trim().length < MIN_QUERY_LENGTH) {
 			setResults([]);
+			setArticleResults([]);
 			setIsSearching(false);
 			return;
 		}
@@ -86,13 +115,15 @@ export function useCommandSearch(query: string, isOpen: boolean) {
 		let cancelled = false;
 		setIsSearching(true);
 
-		searchTasks(debouncedQuery)
-			.then((data) => {
-				if (!cancelled) setResults(data.map(transformResult));
-			})
-			.catch(() => {
-				// Silently fail on network errors / aborts
-				if (!cancelled) setResults([]);
+		// Silently fail on network errors / aborts: each list falls back to empty on its own.
+		Promise.all([
+			searchTasks(debouncedQuery).catch(() => []),
+			searchKnowledgeBase(debouncedQuery, { limit: 5 }).catch(() => []),
+		])
+			.then(([tasks, articles]) => {
+				if (cancelled) return;
+				setResults(tasks.map(transformResult));
+				setArticleResults(articles.map(transformArticle));
 			})
 			.finally(() => {
 				if (!cancelled) setIsSearching(false);
@@ -101,7 +132,7 @@ export function useCommandSearch(query: string, isOpen: boolean) {
 		return () => {
 			cancelled = true;
 		};
-	}, [debouncedQuery, isOpen, transformResult]);
+	}, [debouncedQuery, isOpen, transformResult, transformArticle]);
 
-	return { results, isSearching };
+	return { results, articleResults, isSearching };
 }

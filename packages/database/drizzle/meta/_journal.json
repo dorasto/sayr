@@ -295,6 +295,13 @@
       "when": 1798114129141,
       "tag": "20261224120849_graceful_valkyrie",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798125982519,
+      "tag": "20261224152622_little_serpent_society",
+      "breakpoints": true
     }
   ]
 }

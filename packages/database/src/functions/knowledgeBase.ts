@@ -1,7 +1,9 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, notExists, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, notExists, or, type SQL, sql } from "drizzle-orm";
 import type { NodeJSON } from "../../schema";
 import { db, schema } from "..";
+import { kbContainsPattern, normalizeKbSearchText, toKbTsQuery } from "./knowledgeBaseSearch";
 
+export * from "./knowledgeBaseSearch";
 export * from "./knowledgeBaseVisibility";
 
 /*
@@ -169,7 +171,7 @@ export async function listKbArticles(
 }
 
 /** An article as the admin list shows it (SAY-120): no content, plus tags, author and the unpublished-changes flag. */
-export type KbAdminArticle = Omit<schema.kbArticleType, "publishedContent"> & {
+export type KbAdminArticle = Omit<schema.kbArticleType, "publishedContent" | "searchVector"> & {
 	tags: Pick<schema.kbTagType, "id" | "name" | "color" | "visible">[];
 	author: { id: string; name: string; displayName: string | null; image: string | null } | null;
 	draftUpdatedAt: Date | null;
@@ -203,7 +205,7 @@ async function getKbVoteCountsByArticle(orgId: string, articleIds?: string[]) {
 const NO_VOTES: KbVoteCounts = { up: 0, down: 0 };
 
 const adminArticleQuery = {
-	columns: { publishedContent: false },
+	columns: { publishedContent: false, searchVector: false },
 	with: {
 		tags: { with: { tag: { columns: { id: true, name: true, color: true, visible: true } } } },
 		author: { columns: { id: true, name: true, displayName: true, image: true } },
@@ -534,6 +536,130 @@ export async function discardBlankKbArticle(orgId: string, articleId: string, us
 		)
 		.returning({ id: schema.kbArticle.id });
 	return deleted.length > 0;
+}
+
+// ─── Search ──────────────────────────────────────────────────────────────────
+
+/**
+ * Who the search is for. `public`: one organization's public articles (published text only). `member`: every article
+ * in the organizations the user belongs to (optionally one of them), drafts and private ones included.
+ */
+export type KbSearchScope = { scope: "public"; orgId: string } | { scope: "member"; userId: string; orgId?: string };
+
+export type KbSearchOptions = KbSearchScope & { collectionId?: string; tagId?: string; limit?: number };
+
+export interface KbSearchHit {
+	id: string;
+	organizationId: string;
+	organizationName: string;
+	organizationSlug: string;
+	title: string;
+	slug: string;
+	visible: "public" | "private";
+	publishedAt: Date | null;
+	collection: { id: string; name: string; slug: string; visible: "public" | "private" };
+	/** Plain text around the first match (or the start of the article), or null when it has no text. */
+	snippet: string | null;
+}
+
+const KB_SEARCH_LIMIT = 50;
+
+/**
+ * How close a title must be to count as a typo match (pg_trgm `word_similarity`, 0 to 1). 0.45 lets "taged artcle"
+ * find "Tagged article" while unrelated titles stay under 0.2. Compared directly rather than with `<%`, whose
+ * threshold is a session setting fixed at 0.6.
+ */
+const KB_TITLE_SIMILARITY = 0.45;
+
+/** The text of a ProseKit document column, for `ts_headline` (same `text` values the search vector uses). */
+function kbDocumentText(content: SQL): SQL {
+	return sql`array_to_string(array(select jsonb_array_elements_text(jsonb_path_query_array(${content}, 'strict $.**.text'))), ' ')`;
+}
+
+/**
+ * Knowledge base search (SAY-127), shared by the public page, the admin and the API. Matches, best first:
+ * - full-text on the title and body (`search_vector`, English stemming, every word a prefix so it works while typing);
+ * - the title by similarity (pg_trgm), so small typos still find it (no index needed: only the caller's organizations are searched);
+ * - a tag whose name contains the query.
+ * Member searches also match the draft (pending title and unpublished text).
+ */
+export async function searchKbArticles(text: string, opts: KbSearchOptions): Promise<KbSearchHit[]> {
+	const raw = normalizeKbSearchText(text);
+	const tsquery = toKbTsQuery(raw);
+	if (!tsquery) return [];
+	const isMember = opts.scope === "member";
+	const limit = Math.min(Math.max(opts.limit ?? 20, 1), KB_SEARCH_LIMIT);
+	const a = schema.kbArticle;
+	const d = schema.kbArticleDraft;
+	const c = schema.kbCollection;
+	const q = sql`to_tsquery('english', ${tsquery})`;
+	const publicTagsOnly = isMember ? sql`` : sql` and ${schema.kbTag.visible} = 'public'`;
+
+	const tagMatch = sql`exists (select 1 from ${schema.kbArticleTag} inner join ${schema.kbTag} on ${schema.kbTag.id} = ${schema.kbArticleTag.tagId} where ${schema.kbArticleTag.articleId} = ${a.id} and ${schema.kbTag.name} ilike ${kbContainsPattern(raw)}${publicTagsOnly})`;
+	const textRank = isMember
+		? sql`greatest(ts_rank_cd(${a.searchVector}, ${q}), coalesce(ts_rank_cd(${d.searchVector}, ${q}), 0))`
+		: sql`ts_rank_cd(${a.searchVector}, ${q})`;
+	const titleSimilarity = isMember
+		? sql`greatest(word_similarity(${raw}, ${a.title}), coalesce(word_similarity(${raw}, ${d.title}), 0))`
+		: sql`word_similarity(${raw}, ${a.title})`;
+	const rank = sql<number>`${textRank} + ${titleSimilarity} + (case when ${tagMatch} then 0.2 else 0 end)`;
+
+	const matches = or(
+		sql`${a.searchVector} @@ ${q}`,
+		sql`word_similarity(${raw}, ${a.title}) >= ${KB_TITLE_SIMILARITY}`,
+		isMember ? sql`${d.searchVector} @@ ${q}` : undefined,
+		isMember ? sql`word_similarity(${raw}, ${d.title}) >= ${KB_TITLE_SIMILARITY}` : undefined,
+		tagMatch
+	);
+	const tagFilter = opts.tagId
+		? sql`exists (select 1 from ${schema.kbArticleTag} inner join ${schema.kbTag} on ${schema.kbTag.id} = ${schema.kbArticleTag.tagId} where ${schema.kbArticleTag.articleId} = ${a.id} and ${schema.kbTag.id} = ${opts.tagId}${publicTagsOnly})`
+		: undefined;
+	const access = isMember
+		? and(
+				sql`exists (select 1 from ${schema.member} where ${schema.member.organizationId} = ${a.organizationId} and ${schema.member.userId} = ${opts.userId})`,
+				opts.orgId ? eq(a.organizationId, opts.orgId) : undefined
+			)
+		: and(eq(a.organizationId, opts.orgId), kbArticlePublicWhere());
+
+	const hits = await db
+		.select({
+			id: a.id,
+			organizationId: a.organizationId,
+			organizationName: schema.organization.name,
+			organizationSlug: schema.organization.slug,
+			title: a.title,
+			slug: a.slug,
+			visible: a.visible,
+			publishedAt: a.publishedAt,
+			collection: { id: c.id, name: c.name, slug: c.slug, visible: c.visible },
+			rank,
+		})
+		.from(a)
+		.innerJoin(c, eq(c.id, a.collectionId))
+		.innerJoin(schema.organization, eq(schema.organization.id, a.organizationId))
+		.leftJoin(d, eq(d.articleId, a.id))
+		.where(and(access, matches, opts.collectionId ? eq(a.collectionId, opts.collectionId) : undefined, tagFilter))
+		.orderBy(desc(rank), desc(a.publishedAt), asc(a.title))
+		.limit(limit);
+	if (!hits.length) return [];
+
+	// Snippets only for the rows returned. Members see the draft text when there is one, since that's what they edit.
+	const content = isMember ? sql`coalesce(${d.content}, ${a.publishedContent})` : sql`${a.publishedContent}`;
+	const snippets = await db
+		.select({
+			id: a.id,
+			snippet: sql<string>`ts_headline('english', ${kbDocumentText(content)}, ${q}, 'MaxFragments=1, MaxWords=24, MinWords=12, StartSel="", StopSel=""')`,
+		})
+		.from(a)
+		.leftJoin(d, eq(d.articleId, a.id))
+		.where(
+			inArray(
+				a.id,
+				hits.map((hit) => hit.id)
+			)
+		);
+	const snippetById = new Map(snippets.map((row) => [row.id, row.snippet.trim() || null]));
+	return hits.map(({ rank: _rank, ...hit }) => ({ ...hit, snippet: snippetById.get(hit.id) ?? null }));
 }
 
 // ─── Drafts, publishing and versions ─────────────────────────────────────────

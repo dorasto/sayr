@@ -1,4 +1,8 @@
-import { getPublicKbArticleBySlug, listPublicKbArticleTags, resolveKbSlugRedirect } from "@repo/database";
+import {
+	getPublicKbArticleBySlug,
+	resolveKbSlugRedirect,
+	searchKbArticles,
+} from "@repo/database";
 import { createServerFn } from "@tanstack/react-start";
 import type { NodeJSON } from "prosekit/core";
 import type { KbHeading } from "@/lib/portal/kb";
@@ -120,4 +124,43 @@ export const fetchPublicKbArticle = createServerFn({ method: "GET" })
 			},
 			siblings,
 		};
+	});
+
+/** A public knowledge base search hit. */
+export interface PublicKbSearchHit {
+	id: string;
+	title: string;
+	slug: string;
+	collection: { id: string; name: string; slug: string };
+	/** Published text around the match, or null. */
+	snippet: string | null;
+}
+
+/** Most hits a public search returns. */
+export const PUBLIC_KB_SEARCH_LIMIT = 10;
+
+/**
+ * Searches the org's public articles (published text only; see `searchKbArticles`), optionally within one collection
+ * or tag. Empty when the public knowledge base is off or the query has fewer than 2 characters.
+ */
+export const searchPublicKb = createServerFn({ method: "GET" })
+	.validator((data: { slug: string; q: string; collectionId?: string; tagId?: string }) => data)
+	.handler(async ({ data }): Promise<PublicKbSearchHit[]> => {
+		if (data.q.trim().length < 2) return [];
+		const org = await getPublicKbOrg(data.slug);
+		if (!org) return [];
+		const hits = await searchKbArticles(data.q, {
+			scope: "public",
+			orgId: org.id,
+			collectionId: data.collectionId,
+			tagId: data.tagId,
+			limit: PUBLIC_KB_SEARCH_LIMIT,
+		});
+		return hits.map((hit) => ({
+			id: hit.id,
+			title: hit.title,
+			slug: hit.slug,
+			collection: { id: hit.collection.id, name: hit.collection.name, slug: hit.collection.slug },
+			snippet: hit.snippet,
+		}));
 	});
