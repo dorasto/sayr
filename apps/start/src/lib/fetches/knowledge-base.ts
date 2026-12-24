@@ -47,6 +47,14 @@ export function getKnowledgeBaseAction(orgId: string) {
 	return request<KbAdminData>("GET", `?org_id=${encodeURIComponent(orgId)}`);
 }
 
+/** The article an old slug currently redirects to, or null (SAY-125). */
+export function getKbArticleSlugRedirectAction(orgId: string, slug: string) {
+	return request<{ id: string; title: string } | null>(
+		"GET",
+		`/article/slug-redirect?org_id=${encodeURIComponent(orgId)}&slug=${encodeURIComponent(slug)}`
+	);
+}
+
 export function getKbArticleAction(orgId: string, articleId: string) {
 	return request<KbAdminArticle>(
 		"GET",
@@ -222,6 +230,25 @@ export function discardKbArticleDraftAction(orgId: string, articleId: string, ss
 		sseClientId,
 		article_id: articleId,
 	});
+}
+
+/**
+ * Says which article's draft this tab has open (null on leaving). Replies with who has it open now. `seq` must go up
+ * with every call from the tab, so the server can drop one that arrives out of order.
+ */
+export function setKbArticlePresenceAction(
+	orgId: string,
+	articleId: string | null,
+	sseClientId: string,
+	seq: number,
+	options?: { keepalive?: boolean }
+) {
+	return request<{ userIds: string[] }>(
+		"POST",
+		"/article/presence",
+		{ org_id: orgId, sseClientId, article_id: articleId, seq },
+		options
+	);
 }
 
 // ─── Publishing (SAY-123) ────────────────────────────────────────────────────

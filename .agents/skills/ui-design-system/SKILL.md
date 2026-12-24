@@ -31,7 +31,7 @@ All under `packages/ui/src/components/` and imported as `@repo/ui/components/<pa
 | Text label / small heading | `label` (`Label`) | `variant`: `default` (sm), `heading` (base, semibold), `subheading` (sm, semibold), `description` (xs, muted). Use it for section titles in compact UI instead of `<h2>`/`<h3>` |
 | Card / panel block / list item | `doras-ui/tile` (`Tile`, `TileHeader`, `TileIcon`, `TileTitle`, `TileDescription`, `TileAction`) | `variant`: `default` (`bg-card`), `transparent`, `outline`. `rounded-xl p-3`, `md:w-fit` by default, so add `md:w-full` for full-width |
 | Small status/meta pill | `badge` (`Badge`) | `variant="secondary"` for neutral meta |
-| Avatar | `avatar` + `getInitials`/`getDisplayName`/`ensureCdnUrl` from `@repo/util` | Never a raw `<img>` for a user |
+| Avatar | `avatar` + `getInitials`/`getDisplayName`/`ensureCdnUrl` from `@repo/util` | Never a raw `<img>` for a user. Overlapping stacks: `AvatarGroup` + `AvatarGroupCount` (+N) from the same file, as in the KB draft header's presence |
 | Picker with search (status, labels, people) | `tomui/combo-box-unified` (`ComboBox*`) | Popover on desktop, drawer on mobile, built in. Task-field pickers already wrap it (`components/tasks/shared/*.tsx`: `GlobalTaskStatus`, `GlobalTaskLabels`, …) |
 | Simple menu | `dropdown-menu` | |
 | Floating content | `popover`, `tooltip`, `hover-card` | |

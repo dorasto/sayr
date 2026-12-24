@@ -10,6 +10,7 @@ const Avatar = React.forwardRef<
 >(({ className, ...props }, ref) => (
 	<AvatarPrimitive.Root
 		ref={ref}
+		data-slot="avatar"
 		className={cn("relative flex h-10 w-10 shrink-0 overflow-hidden rounded-full", className)}
 		{...props}
 	/>
@@ -36,4 +37,32 @@ const AvatarFallback = React.forwardRef<
 ));
 AvatarFallback.displayName = AvatarPrimitive.Fallback.displayName;
 
-export { Avatar, AvatarImage, AvatarFallback };
+/** Overlapping row of avatars (shadcn's AvatarGroup). Size the avatars inside; each gets a ring in the background colour. */
+function AvatarGroup({ className, ...props }: React.ComponentProps<"div">) {
+	return (
+		<div
+			data-slot="avatar-group"
+			className={cn(
+				"flex items-center -space-x-1.5 *:data-[slot=avatar]:ring-2 *:data-[slot=avatar]:ring-background",
+				className
+			)}
+			{...props}
+		/>
+	);
+}
+
+/** The "+N" after an AvatarGroup's shown avatars. Give it the same size as the avatars. */
+function AvatarGroupCount({ className, ...props }: React.ComponentProps<"div">) {
+	return (
+		<div
+			data-slot="avatar-group-count"
+			className={cn(
+				"relative flex size-10 shrink-0 items-center justify-center rounded-full bg-muted font-medium text-muted-foreground ring-2 ring-background",
+				className
+			)}
+			{...props}
+		/>
+	);
+}
+
+export { Avatar, AvatarImage, AvatarFallback, AvatarGroup, AvatarGroupCount };

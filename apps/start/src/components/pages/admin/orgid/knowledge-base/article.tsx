@@ -1,6 +1,6 @@
 import type { KbAdminArticle } from "@repo/database";
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/components/alert";
-import { Avatar, AvatarFallback, AvatarImage } from "@repo/ui/components/avatar";
+import { Avatar, AvatarFallback, AvatarGroup, AvatarGroupCount, AvatarImage } from "@repo/ui/components/avatar";
 import { Button } from "@repo/ui/components/button";
 import {
 	DropdownMenu,
@@ -26,7 +26,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@repo/ui/components/tooltip";
 import { useStateManagement } from "@repo/ui/hooks/useStateManagement.ts";
 import { cn } from "@repo/ui/lib/utils";
-import { ensureCdnUrl, formatDateCompact, formatDateTime, generateSlug } from "@repo/util";
+import { ensureCdnUrl, formatDateCompact, formatDateTime, generateSlug, getDisplayName, getInitials } from "@repo/util";
 import {
 	IconAlertTriangle,
 	IconArrowBackUp,
@@ -35,6 +35,7 @@ import {
 	IconDots,
 	IconEyeOff,
 	IconFolder,
+	IconInfoCircle,
 	IconLayoutSidebarRight,
 	IconLayoutSidebarRightFilled,
 	IconLink,
@@ -43,6 +44,7 @@ import {
 	IconTrash,
 	IconUsers,
 } from "@tabler/icons-react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import type { NodeJSON } from "prosekit/core";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -75,6 +77,7 @@ import {
 	useKbArticleDraft,
 	useKbDraftQuery,
 } from "@/components/knowledge-base/use-kb-article-draft";
+import { useKbDraftPresence } from "@/components/knowledge-base/use-kb-draft-presence";
 import { useKbTagActions } from "@/components/knowledge-base/use-kb-tag-actions";
 import {
 	useKnowledgeBase,
@@ -85,8 +88,10 @@ import { DiffViewer } from "@/components/prosekit/diff-viewer";
 import Editor from "@/components/prosekit/editor";
 import { getVisibilityOptions } from "@/components/tasks/actions";
 import { useLayoutOrganization } from "@/contexts/ContextOrg";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import type { MentionContext } from "@/hooks/useMentionUsers";
 import {
+	getKbArticleSlugRedirectAction,
 	publishKbArticleAction,
 	restoreKbArticleVersionAction,
 	unpublishKbArticleAction,
@@ -182,7 +187,7 @@ function slugifyAsTyped(value: string) {
 }
 
 function SlugField({ article, editable }: { article: ArticleItem; editable: boolean }) {
-	const { actions } = useKnowledgeBaseContext();
+	const { organization, actions } = useKnowledgeBaseContext();
 	const [open, setOpen] = useState(false);
 	const [slug, setSlug] = useState(article.slug);
 	const [saving, setSaving] = useState(false);
@@ -191,6 +196,16 @@ function SlugField({ article, editable }: { article: ArticleItem; editable: bool
 	}, [open, article.slug]);
 	// Same rules as the server (`generateSlug`), which also checks no other article uses it.
 	const next = generateSlug(slug);
+	// An old slug that redirects to another article: taking it sends that article's old links here (SAY-125).
+	const checkSlug = useDebouncedValue(next, 300);
+	const redirect = useQuery({
+		queryKey: ["kb-slug-redirect", organization.id, checkSlug],
+		queryFn: async () => (await getKbArticleSlugRedirectAction(organization.id, checkSlug)).data ?? null,
+		enabled: open && !!checkSlug && checkSlug !== article.slug,
+		staleTime: 30_000,
+	});
+	const redirectsElsewhere =
+		checkSlug === next && redirect.data && redirect.data.id !== article.id ? redirect.data : null;
 	const submit = async () => {
 		if (!next || next === article.slug) return setOpen(false);
 		setSaving(true);
@@ -231,6 +246,15 @@ function SlugField({ article, editable }: { article: ArticleItem; editable: bool
 						</InputGroupButton>
 					</InputGroupAddon>
 				</InputGroup>
+				{redirectsElsewhere && (
+					<p className="mt-2 flex gap-1.5 px-1 text-xs text-muted-foreground">
+						<IconInfoCircle className="mt-px size-3.5 shrink-0" />
+						<span>
+							Old links to “{redirectsElsewhere.title || "Untitled"}” use this slug. Saving sends them here
+							instead.
+						</span>
+					</p>
+				)}
 			</PopoverContent>
 		</Popover>
 	);
@@ -660,6 +684,41 @@ const STATUS_TEXT: Record<KbDraftStatus, string> = {
 
 const ARTICLE_PANEL_ID = "kb-article-panel";
 
+/** How many people's avatars the draft header shows before "+N". */
+const PRESENCE_MAX_SHOWN = 3;
+
+/** The other people who have this draft open (SAY-122), as an avatar group with their names on hover. */
+function DraftPresence({ articleId }: { articleId: string }) {
+	const { organization } = useKnowledgeBaseContext();
+	const userIds = useKbDraftPresence(organization.id, articleId);
+	const users = userIds
+		.map((id) => organization.members.find((member) => member.user?.id === id)?.user)
+		.filter((user) => !!user);
+	if (users.length === 0) return null;
+	const shown = users.slice(0, PRESENCE_MAX_SHOWN);
+	const overflow = users.length - shown.length;
+	return (
+		<Tooltip>
+			<TooltipTrigger
+				render={
+					<AvatarGroup className="px-1" aria-label={`Also here: ${users.map(getDisplayName).join(", ")}`}>
+						{shown.map((user) => (
+							<Avatar key={user.id} className="size-5">
+								<AvatarImage src={user.image ? ensureCdnUrl(user.image) : ""} alt={getDisplayName(user)} />
+								<AvatarFallback className="text-[8px] uppercase">
+									{getInitials(getDisplayName(user))}
+								</AvatarFallback>
+							</Avatar>
+						))}
+						{overflow > 0 && <AvatarGroupCount className="size-5 text-[9px]">+{overflow}</AvatarGroupCount>}
+					</AvatarGroup>
+				}
+			/>
+			<TooltipContent>Also here: {users.map(getDisplayName).join(", ")}</TooltipContent>
+		</Tooltip>
+	);
+}
+
 /** The article title, shared by the draft's input and the read-only views so it doesn't jump between them. */
 const TITLE_CLASS = "text-2xl leading-8 font-bold md:text-2xl md:leading-8";
 
@@ -908,6 +967,7 @@ function ArticlePage({
 				className={cn(onDraft && "border-primary/30 bg-primary/5")}
 				actions={
 					<div className="flex items-center gap-1">
+						{onDraft && <DraftPresence articleId={articleId} />}
 						{onDraft && <ArticleDraftBarActions />}
 						{article && hasMenu && (
 							<DropdownMenu>

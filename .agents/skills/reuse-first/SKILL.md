@@ -34,11 +34,14 @@ The general rule in `AGENTS.md` ("Search before you build") still applies; this 
 | Realtime to members | `sseBroadcastToRoom(orgId, room, { type, data }, excludeId)`; `findClientBysseId` to skip the sender | `apps/backend/routes/events/index.ts` |
 | Realtime to the public page | `sseBroadcastPublic(orgId, message)` — only for content that is already public | same file |
 | Which clients/users are connected | `findSSEClientsByUserId`, the client registry and room membership in the SSE server | same file — build "who's online/viewing" features on this, don't add a second registry |
+| Presence ("who else has X open") | `setClientViewing(sseClientId, userId, orgId, channel, target, seq)` stores `viewing` on the tab's own SSE client and broadcasts `UPDATE_PRESENCE {target, userIds}` to that room; cleared automatically on disconnect or eviction. Client side: see `useKbDraftPresence` (`components/knowledge-base/use-kb-draft-presence.ts`) — POST on mount, null on unmount, re-POST when the SSE client id changes, a rising `seq` so out-of-order calls are dropped | same file |
 | New event type | add it to `ServerEventBaseMessage["type"]` (`apps/backend/routes/events/types.ts`) and the client union (`apps/start/src/lib/serverEvents.ts`) | both, in the same change |
 | Rate limiting | `checkFixedWindowRateLimit(key, limitPerMinute)` — Redis fixed one-minute window; used by MCP (`checkMcpRateLimit`) and KB reader votes. Return 429 with `Retry-After` | `apps/backend/lib/rateLimit.ts` |
 | Anonymous reader identity | `getClientIP` + `getAnonHash` (no IP stored), as task votes and KB votes do | `apps/backend/util.ts` |
 | File upload | `POST /file` (user or org-private via `privateId`) | `apps/backend/routes/api/internal/v1/file.ts` |
-| File delete | `DELETE /file` — it holds the only copy of the ownership + storage-key rules | same file. If another route must delete files, extract those rules into a shared function first |
+| File delete | `parseStoredFileUrl` (URL validation + storage key), `canDeleteStoredFile` (own file, or org admin for others' org-private files), `removeStoredFile`. Used by `DELETE /file` and by KB article delete / draft discard (`removeUnusedKbFiles`) | `apps/backend/lib/files.ts` |
+| Media URLs in a ProseKit doc | `extractMediaUrls(doc)` (image/video `src`) | `@repo/util` |
+| KB files still in use | `listKbArticleMediaUrls`, `findUnusedKbMediaUrls` (every draft, published copy and version in the org) | `packages/database/src/functions/knowledgeBase.ts` |
 | URL → ids / file name | `extractIdsFromUrl`, `getFileNameFromUrl`, `ensureCdnUrl` | `@repo/util` |
 
 ### Database (`packages/database`)

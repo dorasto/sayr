@@ -24,7 +24,7 @@ export {
 	type OrgAiSettings,
 	resolveOrgAiStatus,
 } from "./org-ai";
-export { extractPlainText, type PlainTextNode } from "./prosekit-text";
+export { extractMediaUrls, extractPlainText, type PlainTextNode } from "./prosekit-text";
 
 /**
  * Extracts the private ID (orgKey) if present in a Sayr file URL.

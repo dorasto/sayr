@@ -1,3 +1,4 @@
+import { extractMediaUrls } from "@repo/util";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, notExists, or, type SQL, sql } from "drizzle-orm";
 import type { NodeJSON } from "../../schema";
 import { db, schema } from "..";
@@ -518,6 +519,59 @@ export async function updateKbArticle(
 			.returning();
 		return row ?? null;
 	});
+}
+
+/** Every distinct image/video URL in an article's draft, published copy and versions (SAY-122 file cleanup). */
+export async function listKbArticleMediaUrls(orgId: string, articleId: string): Promise<string[]> {
+	const [article, draft, versions] = await Promise.all([
+		db.query.kbArticle.findFirst({
+			where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)),
+			columns: { publishedContent: true },
+		}),
+		db.query.kbArticleDraft.findFirst({
+			where: and(eq(schema.kbArticleDraft.organizationId, orgId), eq(schema.kbArticleDraft.articleId, articleId)),
+			columns: { content: true },
+		}),
+		db.query.kbArticleVersion.findMany({
+			where: and(
+				eq(schema.kbArticleVersion.organizationId, orgId),
+				eq(schema.kbArticleVersion.articleId, articleId)
+			),
+			columns: { content: true },
+		}),
+	]);
+	const docs = [article?.publishedContent, draft?.content, ...versions.map((version) => version.content)];
+	return [...new Set(docs.flatMap((doc) => extractMediaUrls(doc)))];
+}
+
+/**
+ * Of `urls`, the ones no knowledge base content in the org uses any more: no article's draft, published copy or
+ * version. Call after the change that dropped them (deleting an article, discarding a draft).
+ */
+export async function findUnusedKbMediaUrls(orgId: string, urls: string[]): Promise<string[]> {
+	if (urls.length === 0) return [];
+	const [articles, drafts, versions] = await Promise.all([
+		db.query.kbArticle.findMany({
+			where: and(eq(schema.kbArticle.organizationId, orgId), isNotNull(schema.kbArticle.publishedContent)),
+			columns: { publishedContent: true },
+		}),
+		db.query.kbArticleDraft.findMany({
+			where: eq(schema.kbArticleDraft.organizationId, orgId),
+			columns: { content: true },
+		}),
+		db.query.kbArticleVersion.findMany({
+			where: eq(schema.kbArticleVersion.organizationId, orgId),
+			columns: { content: true },
+		}),
+	]);
+	const used = new Set(
+		[
+			...articles.map((article) => article.publishedContent),
+			...drafts.map((draft) => draft.content),
+			...versions.map((version) => version.content),
+		].flatMap((doc) => extractMediaUrls(doc))
+	);
+	return urls.filter((url) => !used.has(url));
 }
 
 export async function deleteKbArticle(orgId: string, articleId: string): Promise<boolean> {
@@ -1102,6 +1156,26 @@ export async function resolveKbSlugRedirect(orgId: string, kind: "collection" | 
 		.limit(1);
 	if (!row) return null;
 	return kind === "collection" ? row.collectionSlug : row.articleSlug;
+}
+
+/**
+ * The article an old article slug redirects to, for warning an editor before they take that slug (SAY-125).
+ * Members only: it names the article whatever its visibility.
+ */
+export async function getKbArticleSlugRedirectTarget(orgId: string, fromSlug: string) {
+	const [row] = await db
+		.select({ id: schema.kbArticle.id, title: schema.kbArticle.title })
+		.from(schema.kbSlugRedirect)
+		.innerJoin(schema.kbArticle, eq(schema.kbArticle.id, schema.kbSlugRedirect.articleId))
+		.where(
+			and(
+				eq(schema.kbSlugRedirect.organizationId, orgId),
+				eq(schema.kbSlugRedirect.kind, "article"),
+				eq(schema.kbSlugRedirect.fromSlug, fromSlug)
+			)
+		)
+		.limit(1);
+	return row ?? null;
 }
 
 // ─── Votes and feedback ──────────────────────────────────────────────────────

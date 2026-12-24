@@ -1,6 +1,7 @@
+import { badgeVariants } from "@repo/ui/components/badge";
 import { cn } from "@repo/ui/lib/utils";
 import { Link } from "@tanstack/react-router";
-import { LabelTag } from "@/components/public/portal/ui/LabelTag";
+import { LabelBadge } from "@/components/board/fields/label-badge";
 import type { PublicKbTag } from "@/lib/serverFunctions/publicKnowledgeBase";
 
 interface KbTagLinkProps {
@@ -9,7 +10,10 @@ interface KbTagLinkProps {
 	active?: boolean;
 }
 
-/** A knowledge base tag that opens the knowledge base home filtered to it. */
+/**
+ * A knowledge base tag that opens the knowledge base home filtered to it. Drawn exactly like a label on a post (the
+ * board's `FieldLabel`: secondary pill, round colour dot), so tags and labels look the same on the public page.
+ */
 export function KbTagLink({ orgSlug, tag, active }: KbTagLinkProps) {
 	return (
 		<Link
@@ -18,11 +22,12 @@ export function KbTagLink({ orgSlug, tag, active }: KbTagLinkProps) {
 			search={{ tag: tag.id }}
 			aria-current={active ? "page" : undefined}
 			className={cn(
-				"inline-flex h-6 items-center rounded-md bg-secondary px-2 outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
-				active && "bg-accent [&_span]:text-foreground"
+				badgeVariants({ variant: "secondary" }),
+				"h-5 max-w-40 gap-1 px-1.5 font-medium text-[11px] hover:bg-accent",
+				active && "bg-accent ring-1 ring-border"
 			)}
 		>
-			<LabelTag label={tag} className="text-xs" />
+			<LabelBadge label={tag} />
 		</Link>
 	);
 }

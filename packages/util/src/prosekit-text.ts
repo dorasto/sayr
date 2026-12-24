@@ -72,3 +72,15 @@ export function extractPlainText(node: PlainTextNode): string {
 	}
 	return result;
 }
+
+/** The `src` of every image and video in a ProseMirror/TipTap NodeJSON document, in order (repeats included). */
+export function extractMediaUrls(node: PlainTextNode | null | undefined): string[] {
+	if (!node || typeof node !== "object") return [];
+	const urls: string[] = [];
+	if ((node.type === "image" || node.type === "video") && typeof node.attrs?.src === "string")
+		urls.push(node.attrs.src);
+	if (Array.isArray(node.content)) {
+		for (const child of node.content) urls.push(...extractMediaUrls(child));
+	}
+	return urls;
+}
