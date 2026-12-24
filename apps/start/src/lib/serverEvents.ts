@@ -295,6 +295,12 @@ export type ServerEventMessage =
 			type: "UPDATE_KB_PUBLIC_ARTICLE";
 			data: { articleId: string };
 	  })
+	// Who has something open in this room, e.g. a knowledge base draft (SAY-122). `target` is what they have open
+	// (an article id); `userIds` is everyone there now, deduplicated across tabs.
+	| (BaseMessage & {
+			type: "UPDATE_PRESENCE";
+			data: { target: string; userIds: string[] };
+	  })
 	// Someone saved or discarded an article's shared draft (SAY-122).
 	| (BaseMessage & {
 			type: "UPDATE_KB_DRAFT";

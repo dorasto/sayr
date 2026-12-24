@@ -1,12 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
 import { db } from "@repo/database";
 import { createTraceAsync } from "@repo/opentelemetry/trace";
-import { removeObject, resolveSafeUploadType, uploadObject } from "@repo/storage";
-import { ensureCdnUrl, extractIdsFromUrl, getFileNameFromUrl } from "@repo/util";
+import { resolveSafeUploadType, uploadObject } from "@repo/storage";
+import { ensureCdnUrl } from "@repo/util";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import type { AppEnv } from "@/index";
 import { traceOrgPermissionCheck } from "@/util";
+import { canDeleteStoredFile, parseStoredFileUrl, removeStoredFile } from "../../../../lib/files";
 
 export const apiRouteFile = new Hono<AppEnv>();
 
@@ -146,7 +147,6 @@ apiRouteFile.put("/", async (c) => {
 // Delete a file
 // -----------------------------------------------------------------------------
 apiRouteFile.delete("/", async (c) => {
-	const traceAsync = createTraceAsync();
 	const recordWideError = c.get("recordWideError");
 
 	const session = c.get("session");
@@ -170,68 +170,14 @@ apiRouteFile.delete("/", async (c) => {
 		return c.json({ success: false, error: "No file URL provided" }, 400);
 	}
 
-	const { hasPrivateId, privateId, userId } = extractIdsFromUrl(url);
-	const fileName = getFileNameFromUrl(url);
-
-	// Only accept well-formed ids / generated file names so the rebuilt key can't
-	// be steered outside the caller's own folder.
-	const SAFE_SEGMENT = /^[A-Za-z0-9_-]+$/;
-	const SAFE_FILE_NAME = /^[A-Za-z0-9]+\.[A-Za-z0-9]+$/;
-	if (
-		!userId ||
-		!SAFE_SEGMENT.test(userId) ||
-		!SAFE_FILE_NAME.test(fileName) ||
-		(hasPrivateId && (!privateId || !SAFE_SEGMENT.test(privateId)))
-	) {
+	const file = parseStoredFileUrl(url);
+	if (!file) {
 		return c.json({ success: false, error: "Invalid file URL" }, 400);
 	}
-
-	const isOwnFile = userId === session.userId;
-
-	if (hasPrivateId && privateId) {
-		// Org-private file: caller must belong to the org that owns this privateId.
-		// Deleting another member's upload additionally requires org admin.
-		const organization = await traceAsync(
-			"file.delete.org_lookup",
-			() =>
-				db.query.organization.findFirst({
-					where: (org) => eq(org.privateId, privateId),
-					columns: { id: true },
-				}),
-			{
-				description: "Finding organization by private id",
-				data: { user: { id: session.userId } },
-			}
-		);
-
-		const isAuthorized =
-			!!organization &&
-			(await traceOrgPermissionCheck(
-				session.userId,
-				organization.id,
-				isOwnFile ? "members" : "admin.administrator"
-			));
-
-		if (!isAuthorized) {
-			return c.json({ success: false, error: "Permission denied" }, 403);
-		}
-	} else if (!isOwnFile) {
-		// Public user file: only the uploader may delete it.
+	if (!(await canDeleteStoredFile(session.userId, file)).allowed) {
 		return c.json({ success: false, error: "Permission denied" }, 403);
 	}
-
-	const storagePath = hasPrivateId ? `files/${privateId}/${userId}/${fileName}` : `files/${userId}/${fileName}`;
-
-	await traceAsync("file.delete.storage", () => removeObject(storagePath), {
-		description: "Deleting file from storage",
-		data: {
-			user: { id: session.userId },
-			file: { path: storagePath },
-		},
-		onSuccess: () => ({
-			outcome: "File deleted",
-		}),
-	});
+	await removeStoredFile(file, session.userId);
 
 	return c.json({
 		success: true,

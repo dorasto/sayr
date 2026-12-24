@@ -224,6 +224,25 @@ export function discardKbArticleDraftAction(orgId: string, articleId: string, ss
 	});
 }
 
+/**
+ * Says which article's draft this tab has open (null on leaving). Replies with who has it open now. `seq` must go up
+ * with every call from the tab, so the server can drop one that arrives out of order.
+ */
+export function setKbArticlePresenceAction(
+	orgId: string,
+	articleId: string | null,
+	sseClientId: string,
+	seq: number,
+	options?: { keepalive?: boolean }
+) {
+	return request<{ userIds: string[] }>(
+		"POST",
+		"/article/presence",
+		{ org_id: orgId, sseClientId, article_id: articleId, seq },
+		options
+	);
+}
+
 // ─── Publishing (SAY-123) ────────────────────────────────────────────────────
 
 /** Publishes the draft at `revision`. A 409 (`reason: "conflict"`) means the draft was saved since. */

@@ -11,6 +11,7 @@ import {
 	deleteKbTag,
 	discardBlankKbArticle,
 	discardKbArticleDraft,
+	findUnusedKbMediaUrls,
 	getBlockedUserIds,
 	getKbAdminArticle,
 	getKbAdminArticles,
@@ -27,6 +28,7 @@ import {
 	type KbFeedbackReader,
 	listKbArticleChanges,
 	listKbArticleFeedback,
+	listKbArticleMediaUrls,
 	listKbArticlesForAdmin,
 	listKbArticleVersions,
 	listKbCollections,
@@ -53,9 +55,10 @@ import { generateSlug, KB_FEEDBACK_MAX_LENGTH } from "@repo/util";
 import { and, eq } from "drizzle-orm";
 import { type Context, Hono } from "hono";
 import type { AppEnv } from "@/index";
-import { findClientBysseId, sseBroadcastPublic, sseBroadcastToRoom } from "@/routes/events";
+import { findClientBysseId, setClientViewing, sseBroadcastPublic, sseBroadcastToRoom } from "@/routes/events";
 import type { ServerEventBaseMessage } from "@/routes/events/types";
 import { getAnonHash, getClientIP, traceOrgPermissionCheck } from "@/util";
+import { canDeleteStoredFile, parseStoredFileUrl, removeStoredFile } from "../../../../lib/files";
 import { checkFixedWindowRateLimit } from "../../../../lib/rateLimit";
 
 /*
@@ -74,7 +77,7 @@ import { checkFixedWindowRateLimit } from "../../../../lib/rateLimit";
  *    they change what's public
  *  - deleting an article: knowledgeBase.manageCollections
  *  - tags (create, edit, delete): knowledgeBase.manageTags; setting an article's tags: knowledgeBase.editDrafts
- *  - drafts (read: any member; save, discard: knowledgeBase.editDrafts)
+ *  - drafts (read: any member; save, discard: knowledgeBase.editDrafts); presence: any member (their SSE connection)
  *  - publish, unpublish: knowledgeBase.publishDrafts; restoring a version into the draft: knowledgeBase.editDrafts
  *  - history and feedback (read: any member); removing feedback: moderation.manageVotes
  *  - reader votes (`/public/...`): anyone, signed in or not, on public articles of orgs with a public knowledge base;
@@ -98,6 +101,37 @@ function broadcast(
 ) {
 	const found = sseClientId ? findClientBysseId(sseClientId) : undefined;
 	sseBroadcastToRoom(orgId, KB_ROOM, { type, data }, found?.id);
+}
+
+/**
+ * Removes uploaded files that were in `urls` and that no knowledge base content in the org uses any more (SAY-122).
+ * Call after the change that dropped them. Each file goes through the same rules as `DELETE /file`
+ * (`canDeleteStoredFile`): your own uploads, or anyone's in the org if you're an admin; others are left. Best effort:
+ * a failure is recorded and never fails the request.
+ */
+async function removeUnusedKbFiles(c: Context<AppEnv>, orgId: string, userId: string, urls: string[]) {
+	const recordWideError = c.get("recordWideError");
+	try {
+		const unused = await findUnusedKbMediaUrls(orgId, urls);
+		await Promise.all(
+			unused.map(async (url) => {
+				const file = parseStoredFileUrl(url);
+				if (!file) return;
+				const access = await canDeleteStoredFile(userId, file);
+				// An org-private file must belong to this org, not just one the user can also delete from.
+				if (!access.allowed || (file.privateId && access.orgId !== orgId)) return;
+				await removeStoredFile(file, userId);
+			})
+		);
+	} catch (err) {
+		await recordWideError({
+			name: "kb.files.cleanup.failed",
+			error: err,
+			code: "KB_FILE_CLEANUP_FAILED",
+			message: "Failed to remove unused knowledge base files",
+			contextData: { orgId, count: urls.length },
+		});
+	}
 }
 
 async function broadcastCollections(orgId: string, sseClientId?: string) {
@@ -627,10 +661,12 @@ apiRouteAdminKnowledgeBase.delete("/article/delete", async (c) => {
 	if (!(await traceOrgPermissionCheck(session?.userId || "", orgId, "knowledgeBase.manageCollections"))) {
 		return c.json(denied("delete articles"), 401);
 	}
+	const mediaUrls = await listKbArticleMediaUrls(orgId, articleId);
 	if (!(await deleteKbArticle(orgId, articleId))) {
 		return c.json({ success: false, error: "Article not found" }, 404);
 	}
 	broadcast(orgId, sseClientId, "DELETE_KB_ARTICLE", { id: articleId });
+	await removeUnusedKbFiles(c, orgId, session?.userId || "", mediaUrls);
 	return c.json({ success: true });
 });
 
@@ -877,11 +913,43 @@ apiRouteAdminKnowledgeBase.post("/article/draft/discard", async (c) => {
 	if (!(await traceOrgPermissionCheck(userId, orgId, "knowledgeBase.editDrafts"))) {
 		return c.json(denied("edit articles"), 401);
 	}
+	// Includes the published copy and versions, which are still in use and so are never removed below.
+	const mediaUrls = await listKbArticleMediaUrls(orgId, articleId);
 	const draft = await discardKbArticleDraft(orgId, articleId, userId || null);
 	if (!draft) return c.json({ success: false, error: "This article hasn't been published yet." }, 400);
 	broadcastDraft(orgId, sseClientId, articleId, draft);
 	await broadcastArticles(orgId, [articleId], sseClientId);
+	await removeUnusedKbFiles(c, orgId, userId, mediaUrls);
 	return c.json({ success: true, data: { content: draft.content, title: draft.title, revision: draft.revision } });
+});
+
+/**
+ * Presence: says which article's draft this tab has open (`article_id`, or null on leaving), so the other editors
+ * can show who else is there. Kept on the tab's SSE connection (`setClientViewing`), so it clears itself when the tab
+ * disconnects. Replies with who has the draft open now, this user included.
+ */
+apiRouteAdminKnowledgeBase.post("/article/presence", async (c) => {
+	const session = c.get("session");
+	const userId = session?.userId || "";
+	const { org_id: orgId, sseClientId, article_id: articleId, seq } = await c.req.json();
+
+	if (typeof orgId !== "string" || typeof sseClientId !== "string" || !Number.isSafeInteger(seq)) {
+		return c.json({ success: false, error: "Invalid request" }, 400);
+	}
+	if (articleId !== null && typeof articleId !== "string") {
+		return c.json({ success: false, error: "Invalid request" }, 400);
+	}
+	if (articleId) {
+		const article = await db.query.kbArticle.findFirst({
+			where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)),
+			columns: { id: true },
+		});
+		if (!article) return c.json({ success: false, error: "Article not found" }, 404);
+	}
+	// The connection itself is the membership check: only members join the org's knowledgeBase room.
+	const userIds = setClientViewing(sseClientId, userId, orgId, KB_ROOM, articleId, seq);
+	if (!userIds) return c.json({ success: false, error: "Not connected" }, 409);
+	return c.json({ success: true, data: { userIds } });
 });
 
 // ─── Publishing (SAY-123) ────────────────────────────────────────────────────

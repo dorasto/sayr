@@ -37,6 +37,12 @@ type SSEClient = {
 
 	// Added fields
 	ref?: string;
+
+	// What this connection has open, for presence ("who else is here"), e.g. a knowledge base draft. Set through
+	// `setClientViewing`; scoped to the connection's own room (`orgId:channel`), so only members of that room see it.
+	viewing?: string;
+	// The `seq` of the last presence update applied, so one that arrives late (leave overtaking re-enter) is ignored.
+	viewingSeq?: number;
 };
 
 const systemRoom = new Set<SSEClient>();
@@ -67,6 +73,65 @@ function sseUnsubscribe(client: SSEClient) {
 	}
 
 	clientsById.delete(client.id);
+	clearClientViewing(client);
+}
+
+// ─── Presence ────────────────────────────────────────────────────────────────
+
+/** The users (deduplicated, so several tabs count once) whose connections in `orgId:channel` have `target` open. */
+function listViewers(orgId: string, channel: string, target: string): string[] {
+	const userIds = new Set<string>();
+	for (const client of sseRooms.get(`${orgId}:${channel}`) ?? []) {
+		if (client.viewing === target && client.clientId) userIds.add(client.clientId);
+	}
+	return [...userIds];
+}
+
+function broadcastViewers(orgId: string, channel: string, target: string) {
+	sseBroadcastToRoom(orgId, channel, {
+		type: "UPDATE_PRESENCE",
+		data: { target, userIds: listViewers(orgId, channel, target) },
+	});
+}
+
+/** Drops what a connection had open (it left, or lost access) and tells the rest of its room. */
+function clearClientViewing(client: SSEClient) {
+	const target = client.viewing;
+	if (!target) return;
+	client.viewing = undefined;
+	broadcastViewers(client.orgId, client.channel, target);
+}
+
+/**
+ * Records that the connection `sseClientId` has `target` open (or nothing, with null) and tells everyone in its
+ * room. Only the connection's own user may set it, and only on a single-org connection to `orgId:channel`, which
+ * the subscribe route has already membership-checked. `seq` goes up with each call from a tab; an older one than the
+ * last applied is ignored. Returns who has `target` open now (or what's open, for an ignored call), or null if refused.
+ */
+export function setClientViewing(
+	sseClientId: string,
+	userId: string,
+	orgId: string,
+	channel: string,
+	target: string | null,
+	seq: number
+): string[] | null {
+	const client = clientsById.get(sseClientId);
+	if (!client || !userId || client.clientId !== userId) return null;
+	if (client.orgId !== orgId || client.channel !== channel || !client.roomKeys.includes(`${orgId}:${channel}`)) {
+		return null;
+	}
+	if (client.viewingSeq !== undefined && seq <= client.viewingSeq) {
+		return client.viewing ? listViewers(orgId, channel, client.viewing) : [];
+	}
+	client.viewingSeq = seq;
+	if (client.viewing === (target ?? undefined)) return target ? listViewers(orgId, channel, target) : [];
+
+	clearClientViewing(client);
+	if (!target) return [];
+	client.viewing = target;
+	broadcastViewers(orgId, channel, target);
+	return listViewers(orgId, channel, target);
 }
 
 export function sseBroadcastToRoom(
@@ -268,6 +333,7 @@ export function evictUserFromOrgRooms(userId: string, orgId: string): number {
 			if (room.size === 0) sseRooms.delete(key);
 		}
 		client.roomKeys = remaining;
+		if (revoked.includes(`${client.orgId}:${client.channel}`)) clearClientViewing(client);
 	}
 
 	return affected;
