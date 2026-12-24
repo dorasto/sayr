@@ -10,7 +10,11 @@ export const Route = createFileRoute("/(admin)/settings/org/$orgId/knowledge-bas
 
 function RouteComponent() {
 	return (
-		<SubWrapper title="Knowledge base" description="Settings for your organization's knowledge base." style="compact">
+		<SubWrapper
+			title="Knowledge base"
+			description="Show your knowledge base on the public page, and manage the tags that group articles across collections."
+			style="compact"
+		>
 			<SettingsOrganizationKnowledgeBasePage />
 		</SubWrapper>
 	);

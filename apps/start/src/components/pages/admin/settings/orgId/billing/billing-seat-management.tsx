@@ -19,6 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@repo/ui/components/table";
 import { IconArrowRight, IconChevronLeft, IconChevronRight, IconMinus, IconPlus, IconUsers } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
+import { SettingsCard, SettingsSection } from "@/components/settings/settings-section";
 import { useLayoutOrganizationSettings } from "@/contexts/ContextOrgSettings";
 import {
 	assignOrganizationMemberSeatAction,
@@ -181,9 +182,9 @@ export function BillingSeatManagement({ subscription, onSeatsUpdated }: BillingS
 	const currentTotal = subscription?.amount ?? null;
 
 	return (
-		<div className="flex flex-col gap-3 bg-card p-3 rounded-lg">
-			<div className="flex items-center justify-between">
-				<Label variant="subheading">Seat Assignments</Label>
+		<SettingsSection
+			title="Seat Assignments"
+			action={
 				<div className="flex items-center gap-2">
 					<span className="text-xs text-muted-foreground">
 						{assignedCount} / {totalSeats} seats used
@@ -313,139 +314,141 @@ export function BillingSeatManagement({ subscription, onSeatsUpdated }: BillingS
 						</AlertDialog>
 					)}
 				</div>
-			</div>
+			}
+		>
+			<SettingsCard className="gap-3 p-3">
+				{/* Search + Filter toolbar */}
+				<div className="flex items-center gap-2">
+					<Input
+						placeholder="Search by name or email..."
+						value={search}
+						onChange={(e) => handleSearchChange(e.target.value)}
+						className="h-8 max-w-64 bg-accent focus-visible:bg-secondary"
+						variant={"ghost"}
+					/>
+					<Select value={filter} onValueChange={(v) => handleFilterChange(v as SeatFilter)}>
+						<SelectTrigger
+							size="sm"
+							className="w-auto min-w-28 bg-accent! hover:bg-secondary! transition-all rounded-lg border-transparent"
+						>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent className="rounded-lg!">
+							<SelectItem value="all">All members</SelectItem>
+							<SelectItem value="assigned">Assigned</SelectItem>
+							<SelectItem value="unassigned">Unassigned</SelectItem>
+						</SelectContent>
+					</Select>
+				</div>
 
-			{/* Search + Filter toolbar */}
-			<div className="flex items-center gap-2">
-				<Input
-					placeholder="Search by name or email..."
-					value={search}
-					onChange={(e) => handleSearchChange(e.target.value)}
-					className="h-8 max-w-64 bg-accent focus-visible:bg-secondary"
-					variant={"ghost"}
-				/>
-				<Select value={filter} onValueChange={(v) => handleFilterChange(v as SeatFilter)}>
-					<SelectTrigger
-						size="sm"
-						className="w-auto min-w-28 bg-accent! hover:bg-secondary! transition-all rounded-lg border-transparent"
-					>
-						<SelectValue />
-					</SelectTrigger>
-					<SelectContent className="rounded-lg!">
-						<SelectItem value="all">All members</SelectItem>
-						<SelectItem value="assigned">Assigned</SelectItem>
-						<SelectItem value="unassigned">Unassigned</SelectItem>
-					</SelectContent>
-				</Select>
-			</div>
+				<div className="overflow-hidden rounded-lg border">
+					<Table>
+						<TableHeader>
+							<TableRow className="bg-accent! hover:bg-accent!">
+								<TableHead className="w-5"></TableHead>
+								<TableHead>Member</TableHead>
+								<TableHead className="text-right">Status</TableHead>
+							</TableRow>
+						</TableHeader>
+						<TableBody>
+							{pagedMembers.map((member) => {
+								const isLoading = loadingUserId === member.userId;
+								const allSeatsTaken = assignedCount >= totalSeats;
+								const isDisabled = isLoading || (!member.seatAssigned && allSeatsTaken);
 
-			<div className="overflow-hidden rounded-lg border">
-				<Table>
-					<TableHeader>
-						<TableRow className="bg-accent! hover:bg-accent!">
-							<TableHead className="w-5"></TableHead>
-							<TableHead>Member</TableHead>
-							<TableHead className="text-right">Status</TableHead>
-						</TableRow>
-					</TableHeader>
-					<TableBody>
-						{pagedMembers.map((member) => {
-							const isLoading = loadingUserId === member.userId;
-							const allSeatsTaken = assignedCount >= totalSeats;
-							const isDisabled = isLoading || (!member.seatAssigned && allSeatsTaken);
-
-							return (
-								<TableRow key={member.id}>
-									<TableCell>
-										<div className="flex items-center">
-											<Checkbox
-												checked={member.seatAssigned}
-												disabled={isDisabled}
-												onCheckedChange={() => handleSeatToggle(member.userId, member.seatAssigned)}
-											/>
-										</div>
-									</TableCell>
-									<TableCell>
-										<div className="flex items-center gap-2">
-											<Avatar className="h-3 w-3 rounded-full">
-												<AvatarImage
-													src={member.user.image || ""}
-													alt={member.user.name}
-													className="rounded-none"
+								return (
+									<TableRow key={member.id}>
+										<TableCell>
+											<div className="flex items-center">
+												<Checkbox
+													checked={member.seatAssigned}
+													disabled={isDisabled}
+													onCheckedChange={() => handleSeatToggle(member.userId, member.seatAssigned)}
 												/>
-												<AvatarFallback className="rounded-full uppercase text-xs">
-													<IconUsers className="size-3" />
-												</AvatarFallback>
-											</Avatar>
-											<div className="flex items-center gap-3 max-w-2/3">
-												<span className="text-sm font-medium shrink-0">
-													{member.user.displayName || member.user.name}
-												</span>
-												{member.user.email && (
-													<span className="text-xs text-muted-foreground truncate">
-														{member.user.email}
-													</span>
-												)}
 											</div>
-										</div>
-									</TableCell>
-									<TableCell className="text-right">
-										{member.seatAssigned ? (
-											<Badge variant="outline" className="text-xs text-success">
-												Assigned
-											</Badge>
-										) : (
-											<Badge variant="outline" className="text-xs text-muted-foreground">
-												No seat
-											</Badge>
-										)}
+										</TableCell>
+										<TableCell>
+											<div className="flex items-center gap-2">
+												<Avatar className="h-3 w-3 rounded-full">
+													<AvatarImage
+														src={member.user.image || ""}
+														alt={member.user.name}
+														className="rounded-none"
+													/>
+													<AvatarFallback className="rounded-full uppercase text-xs">
+														<IconUsers className="size-3" />
+													</AvatarFallback>
+												</Avatar>
+												<div className="flex items-center gap-3 max-w-2/3">
+													<span className="text-sm font-medium shrink-0">
+														{member.user.displayName || member.user.name}
+													</span>
+													{member.user.email && (
+														<span className="text-xs text-muted-foreground truncate">
+															{member.user.email}
+														</span>
+													)}
+												</div>
+											</div>
+										</TableCell>
+										<TableCell className="text-right">
+											{member.seatAssigned ? (
+												<Badge variant="outline" className="text-xs text-success">
+													Assigned
+												</Badge>
+											) : (
+												<Badge variant="outline" className="text-xs text-muted-foreground">
+													No seat
+												</Badge>
+											)}
+										</TableCell>
+									</TableRow>
+								);
+							})}
+							{pagedMembers.length === 0 && (
+								<TableRow>
+									<TableCell colSpan={3} className="text-center text-sm text-muted-foreground py-6">
+										{search || filter !== "all" ? "No members match your search" : "No members found"}
 									</TableCell>
 								</TableRow>
-							);
-						})}
-						{pagedMembers.length === 0 && (
-							<TableRow>
-								<TableCell colSpan={3} className="text-center text-sm text-muted-foreground py-6">
-									{search || filter !== "all" ? "No members match your search" : "No members found"}
-								</TableCell>
-							</TableRow>
-						)}
-					</TableBody>
-				</Table>
-			</div>
-
-			{/* Pagination */}
-			{totalPages > 1 && (
-				<div className="flex items-center justify-between">
-					<span className="text-xs text-muted-foreground">
-						Showing {(safePage - 1) * PAGE_SIZE + 1}&ndash;
-						{Math.min(safePage * PAGE_SIZE, filteredMembers.length)} of {filteredMembers.length}
-					</span>
-					<div className="flex items-center gap-1">
-						<Button
-							variant="outline"
-							size="icon"
-							className="h-7 w-7"
-							disabled={safePage <= 1}
-							onClick={() => setPage(safePage - 1)}
-						>
-							<IconChevronLeft className="size-3.5" />
-						</Button>
-						<span className="text-xs text-muted-foreground px-2">
-							{safePage} / {totalPages}
-						</span>
-						<Button
-							variant="outline"
-							size="icon"
-							className="h-7 w-7"
-							disabled={safePage >= totalPages}
-							onClick={() => setPage(safePage + 1)}
-						>
-							<IconChevronRight className="size-3.5" />
-						</Button>
-					</div>
+							)}
+						</TableBody>
+					</Table>
 				</div>
-			)}
-		</div>
+
+				{/* Pagination */}
+				{totalPages > 1 && (
+					<div className="flex items-center justify-between">
+						<span className="text-xs text-muted-foreground">
+							Showing {(safePage - 1) * PAGE_SIZE + 1}&ndash;
+							{Math.min(safePage * PAGE_SIZE, filteredMembers.length)} of {filteredMembers.length}
+						</span>
+						<div className="flex items-center gap-1">
+							<Button
+								variant="outline"
+								size="icon"
+								className="h-7 w-7"
+								disabled={safePage <= 1}
+								onClick={() => setPage(safePage - 1)}
+							>
+								<IconChevronLeft className="size-3.5" />
+							</Button>
+							<span className="text-xs text-muted-foreground px-2">
+								{safePage} / {totalPages}
+							</span>
+							<Button
+								variant="outline"
+								size="icon"
+								className="h-7 w-7"
+								disabled={safePage >= totalPages}
+								onClick={() => setPage(safePage + 1)}
+							>
+								<IconChevronRight className="size-3.5" />
+							</Button>
+						</div>
+					</div>
+				)}
+			</SettingsCard>
+		</SettingsSection>
 	);
 }

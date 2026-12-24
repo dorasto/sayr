@@ -18,14 +18,13 @@ const defaultOrganizationSettings: OrganizationSettings = {
 import { Button } from "@repo/ui/components/button";
 import { Tile, TileAction, TileDescription, TileHeader, TileTitle } from "@repo/ui/components/doras-ui/tile";
 import { headlessToast } from "@repo/ui/components/headless-toast";
-import { Label } from "@repo/ui/components/label";
 import { Switch } from "@repo/ui/components/switch";
 import { useStateManagement } from "@repo/ui/hooks/useStateManagement.ts";
 import { IconBan } from "@tabler/icons-react";
 import { useCallback, useMemo } from "react";
+import { SettingsGroup } from "@/components/settings/settings-section";
 import { useLayoutOrganizationSettings } from "@/contexts/ContextOrgSettings";
 import { updateOrganizationAction } from "@/lib/fetches/organization";
-import { cn } from "@/lib/utils";
 import { BlockedUsersSheet } from "./blocked-users";
 
 export default function Preferences() {
@@ -160,144 +159,135 @@ export default function Preferences() {
 	const publicActionsDisabled = !settings.publicActions;
 
 	return (
-		<div className="flex flex-col gap-3">
-			<div className="flex flex-col gap-3" title="Public Pages">
-				<Label variant={"subheading"}>General configuration</Label>
-				<div className="bg-card rounded-lg flex flex-col">
-					<Tile className="md:w-full" variant={"transparent"}>
-						<TileHeader className="md:w-full">
-							<TileTitle className="text-sm">Allow actions on closed tasks</TileTitle>
-							<TileDescription className="text-xs leading-normal!">
-								When disabled, users without privileges will not be able to comment on or modify closed tasks.
-							</TileDescription>
-						</TileHeader>
-						<TileAction>
-							<Switch
-								checked={settings.allowActionsOnClosedTasks}
-								onCheckedChange={(checked) => handleToggle("allowActionsOnClosedTasks", checked)}
-							/>
-						</TileAction>
-					</Tile>
-				</div>
-			</div>
-			<div className="flex flex-col gap-3" title="Public Pages">
-				<Label variant={"subheading"}>Public page settings</Label>
-				<div className="bg-card rounded-lg flex flex-col">
-					<Tile className="md:w-full" variant={"transparent"}>
-						<TileHeader className="md:w-full">
-							<TileTitle className="text-sm">Enable public page</TileTitle>
-							<TileDescription className="text-xs leading-normal!">
-								Toggles your organizations public page. No external users will be able to find your tasks or
-								contribute.
-							</TileDescription>
-						</TileHeader>
-						<TileAction>
-							<Switch
-								checked={settings.enablePublicPage}
-								onCheckedChange={(checked) => handleToggle("enablePublicPage", checked)}
-							/>
-						</TileAction>
-					</Tile>
+		<>
+			<SettingsGroup title="General configuration">
+				<Tile className="md:w-full" variant={"transparent"}>
+					<TileHeader className="md:w-full">
+						<TileTitle className="text-sm">Allow actions on closed tasks</TileTitle>
+						<TileDescription className="text-xs leading-normal!">
+							When disabled, users without privileges will not be able to comment on or modify closed tasks.
+						</TileDescription>
+					</TileHeader>
+					<TileAction>
+						<Switch
+							checked={settings.allowActionsOnClosedTasks}
+							onCheckedChange={(checked) => handleToggle("allowActionsOnClosedTasks", checked)}
+						/>
+					</TileAction>
+				</Tile>
+			</SettingsGroup>
+			<SettingsGroup title="Public page settings">
+				<Tile className="md:w-full" variant={"transparent"}>
+					<TileHeader className="md:w-full">
+						<TileTitle className="text-sm">Enable public page</TileTitle>
+						<TileDescription className="text-xs leading-normal!">
+							Toggles your organizations public page. No external users will be able to find your tasks or
+							contribute.
+						</TileDescription>
+					</TileHeader>
+					<TileAction>
+						<Switch
+							checked={settings.enablePublicPage}
+							onCheckedChange={(checked) => handleToggle("enablePublicPage", checked)}
+						/>
+					</TileAction>
+				</Tile>
 
-					<Tile className="md:w-full" variant={"transparent"}>
-						<TileHeader className="md:w-full">
-							<TileTitle className="text-sm">Blocked users</TileTitle>
-							<TileDescription className="text-xs leading-normal!">
-								Block users from interacting with your organization or its tasks.
-							</TileDescription>
-						</TileHeader>
-						<TileAction>
-							<BlockedUsersSheet>
-								<Button variant="primary" size={"sm"}>
-									<IconBan />
-									Manage
-								</Button>
-							</BlockedUsersSheet>
-						</TileAction>
-					</Tile>
-				</div>
-			</div>
-			<div className={cn("flex flex-col gap-3")} title="Public Task Creation">
-				<Label variant={"subheading"}>Public task creation</Label>
-				<div className="bg-card rounded-lg flex flex-col">
-					<Tile className="md:w-full" variant={"transparent"}>
-						<TileHeader className="md:w-full">
-							<TileTitle className="text-sm">Public actions</TileTitle>
-							<TileDescription className="text-xs leading-normal!">
-								Allow external users to comment on & create tasks. Enables users to create feature requests, bug
-								reports, etc. Voting remains open.
-							</TileDescription>
-						</TileHeader>
-						<TileAction>
-							<Switch
-								checked={settings.publicActions}
-								onCheckedChange={(checked) => handleToggle("publicActions", checked)}
-							/>
-						</TileAction>
-					</Tile>
-					<Tile className="md:w-full" variant={"transparent"}>
-						<TileHeader className="md:w-full">
-							<TileTitle className="text-sm">Allow blank tasks</TileTitle>
-							<TileDescription className="text-xs leading-normal!">
-								When disabled, public users must choose a template when creating a task. Useful for enforcing
-								structured submissions like bug reports or feature requests.
-							</TileDescription>
-						</TileHeader>
-						<TileAction>
-							<Switch
-								disabled={publicActionsDisabled}
-								checked={settings.publicTaskAllowBlank}
-								onCheckedChange={(checked) => handleToggle("publicTaskAllowBlank", checked)}
-							/>
-						</TileAction>
-					</Tile>
-					<Tile className="md:w-full" variant={"transparent"}>
-						<TileHeader className="md:w-full">
-							<TileTitle className="text-sm">Allow setting labels</TileTitle>
-							<TileDescription className="text-xs leading-normal!">
-								Allow public users to assign labels when creating a task.
-							</TileDescription>
-						</TileHeader>
-						<TileAction>
-							<Switch
-								disabled={publicActionsDisabled}
-								checked={settings.publicTaskFields.labels}
-								onCheckedChange={(checked) => handleFieldToggle("labels", checked)}
-							/>
-						</TileAction>
-					</Tile>
-					<Tile className="md:w-full" variant={"transparent"}>
-						<TileHeader className="md:w-full">
-							<TileTitle className="text-sm">Allow setting category</TileTitle>
-							<TileDescription className="text-xs leading-normal!">
-								Allow public users to choose a category when creating a task.
-							</TileDescription>
-						</TileHeader>
-						<TileAction>
-							<Switch
-								disabled={publicActionsDisabled}
-								checked={settings.publicTaskFields.category}
-								onCheckedChange={(checked) => handleFieldToggle("category", checked)}
-							/>
-						</TileAction>
-					</Tile>
-					<Tile className="md:w-full" variant={"transparent"}>
-						<TileHeader className="md:w-full">
-							<TileTitle className="text-sm">Allow setting priority</TileTitle>
-							<TileDescription className="text-xs leading-normal!">
-								Allow public users to set the priority when creating a task.
-							</TileDescription>
-						</TileHeader>
-						<TileAction>
-							<Switch
-								disabled={publicActionsDisabled}
-								checked={settings.publicTaskFields.priority}
-								onCheckedChange={(checked) => handleFieldToggle("priority", checked)}
-							/>
-						</TileAction>
-					</Tile>
-				</div>
-			</div>
-		</div>
+				<Tile className="md:w-full" variant={"transparent"}>
+					<TileHeader className="md:w-full">
+						<TileTitle className="text-sm">Blocked users</TileTitle>
+						<TileDescription className="text-xs leading-normal!">
+							Block users from interacting with your organization or its tasks.
+						</TileDescription>
+					</TileHeader>
+					<TileAction>
+						<BlockedUsersSheet>
+							<Button variant="primary" size={"sm"}>
+								<IconBan />
+								Manage
+							</Button>
+						</BlockedUsersSheet>
+					</TileAction>
+				</Tile>
+			</SettingsGroup>
+			<SettingsGroup title="Public task creation">
+				<Tile className="md:w-full" variant={"transparent"}>
+					<TileHeader className="md:w-full">
+						<TileTitle className="text-sm">Public actions</TileTitle>
+						<TileDescription className="text-xs leading-normal!">
+							Allow external users to comment on & create tasks. Enables users to create feature requests, bug
+							reports, etc. Voting remains open.
+						</TileDescription>
+					</TileHeader>
+					<TileAction>
+						<Switch
+							checked={settings.publicActions}
+							onCheckedChange={(checked) => handleToggle("publicActions", checked)}
+						/>
+					</TileAction>
+				</Tile>
+				<Tile className="md:w-full" variant={"transparent"}>
+					<TileHeader className="md:w-full">
+						<TileTitle className="text-sm">Allow blank tasks</TileTitle>
+						<TileDescription className="text-xs leading-normal!">
+							When disabled, public users must choose a template when creating a task. Useful for enforcing
+							structured submissions like bug reports or feature requests.
+						</TileDescription>
+					</TileHeader>
+					<TileAction>
+						<Switch
+							disabled={publicActionsDisabled}
+							checked={settings.publicTaskAllowBlank}
+							onCheckedChange={(checked) => handleToggle("publicTaskAllowBlank", checked)}
+						/>
+					</TileAction>
+				</Tile>
+				<Tile className="md:w-full" variant={"transparent"}>
+					<TileHeader className="md:w-full">
+						<TileTitle className="text-sm">Allow setting labels</TileTitle>
+						<TileDescription className="text-xs leading-normal!">
+							Allow public users to assign labels when creating a task.
+						</TileDescription>
+					</TileHeader>
+					<TileAction>
+						<Switch
+							disabled={publicActionsDisabled}
+							checked={settings.publicTaskFields.labels}
+							onCheckedChange={(checked) => handleFieldToggle("labels", checked)}
+						/>
+					</TileAction>
+				</Tile>
+				<Tile className="md:w-full" variant={"transparent"}>
+					<TileHeader className="md:w-full">
+						<TileTitle className="text-sm">Allow setting category</TileTitle>
+						<TileDescription className="text-xs leading-normal!">
+							Allow public users to choose a category when creating a task.
+						</TileDescription>
+					</TileHeader>
+					<TileAction>
+						<Switch
+							disabled={publicActionsDisabled}
+							checked={settings.publicTaskFields.category}
+							onCheckedChange={(checked) => handleFieldToggle("category", checked)}
+						/>
+					</TileAction>
+				</Tile>
+				<Tile className="md:w-full" variant={"transparent"}>
+					<TileHeader className="md:w-full">
+						<TileTitle className="text-sm">Allow setting priority</TileTitle>
+						<TileDescription className="text-xs leading-normal!">
+							Allow public users to set the priority when creating a task.
+						</TileDescription>
+					</TileHeader>
+					<TileAction>
+						<Switch
+							disabled={publicActionsDisabled}
+							checked={settings.publicTaskFields.priority}
+							onCheckedChange={(checked) => handleFieldToggle("priority", checked)}
+						/>
+					</TileAction>
+				</Tile>
+			</SettingsGroup>
+		</>
 	);
 }

@@ -8,7 +8,6 @@ import { Badge } from "@repo/ui/components/badge";
 import { Button } from "@repo/ui/components/button";
 import { Tile, TileDescription, TileHeader, TileTitle } from "@repo/ui/components/doras-ui/tile";
 import { headlessToast } from "@repo/ui/components/headless-toast";
-import { Label } from "@repo/ui/components/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@repo/ui/components/select";
 import { Switch } from "@repo/ui/components/switch";
 import { Textarea } from "@repo/ui/components/textarea";
@@ -18,6 +17,7 @@ import { IconDeviceFloppy, IconLock, IconSparkles } from "@tabler/icons-react";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLayoutData } from "@/components/admin/shell/context";
+import { SettingsCard, SettingsSection } from "@/components/settings/settings-section";
 import { useLayoutOrganizationSettings } from "@/contexts/ContextOrgSettings";
 import { updateOrganizationAction } from "@/lib/fetches/organization";
 
@@ -393,7 +393,7 @@ export default function AiSettingsPage({ locked }: { locked?: boolean }) {
 	}, [customPromptDraft, organization, sseClientId, setOrganization]);
 
 	return (
-		<div className="flex flex-col gap-6">
+		<div className="flex flex-col gap-9">
 			{/* Pro plan required notice */}
 			{locked && (
 				<div className="flex items-start gap-2 rounded-md border border-border bg-muted/50 px-3 py-2.5 text-xs text-muted-foreground">
@@ -423,9 +423,8 @@ export default function AiSettingsPage({ locked }: { locked?: boolean }) {
 			)}
 
 			{/* Global AI toggle */}
-			<div className="flex flex-col gap-3">
-				<Label variant="subheading">General</Label>
-				<div className="bg-card rounded-lg flex flex-col">
+			<SettingsSection title="General">
+				<SettingsCard>
 					<Tile className="md:w-full" variant="transparent">
 						<TileHeader className="md:w-full">
 							<TileTitle className="text-sm">Enable AI features</TileTitle>
@@ -460,13 +459,12 @@ export default function AiSettingsPage({ locked }: { locked?: boolean }) {
 							/>
 						</div>
 					</Tile>
-				</div>
-			</div>
+				</SettingsCard>
+			</SettingsSection>
 
 			{/* Feature-level settings */}
-			<div className="flex flex-col gap-3">
-				<Label variant="subheading">Features</Label>
-				<div className="bg-card rounded-lg">
+			<SettingsSection title="Features">
+				<SettingsCard>
 					<Accordion type="single" collapsible>
 						<AccordionItem value="task-summaries" className="border-none">
 							<AccordionTrigger
@@ -835,8 +833,8 @@ export default function AiSettingsPage({ locked }: { locked?: boolean }) {
 							</AccordionContent>
 						</AccordionItem>
 					</Accordion>
-				</div>
-			</div>
+				</SettingsCard>
+			</SettingsSection>
 		</div>
 	);
 }

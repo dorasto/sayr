@@ -1,13 +1,13 @@
 import { checkKbWrite, type Edition } from "@repo/edition";
 import { Tile, TileAction, TileDescription, TileHeader, TileTitle } from "@repo/ui/components/doras-ui/tile";
 import { headlessToast } from "@repo/ui/components/headless-toast";
-import { Label } from "@repo/ui/components/label";
 import { Switch } from "@repo/ui/components/switch";
 import { useStateManagement } from "@repo/ui/hooks/useStateManagement.ts";
 import { useMemo, useState } from "react";
 import { KbTagRow } from "@/components/knowledge-base/kb-tag-row";
 import { useKbTagActions } from "@/components/knowledge-base/use-kb-tag-actions";
 import { useKnowledgeBaseCache, useKnowledgeBaseEvents } from "@/components/knowledge-base/use-knowledge-base";
+import { SettingsCard, SettingsSection } from "@/components/settings/settings-section";
 import { useLayoutOrganizationSettings } from "@/contexts/ContextOrgSettings";
 import { updateOrganizationAction } from "@/lib/fetches/organization";
 
@@ -80,55 +80,54 @@ export default function SettingsOrganizationKnowledgeBasePage() {
 	};
 
 	return (
-		<div className="flex flex-col gap-3">
-			<Label variant={"subheading"}>Public page</Label>
-			<div className="bg-card rounded-lg flex flex-col">
-				<Tile className="md:w-full" variant={"transparent"}>
-					<TileHeader className="md:w-full">
-						<TileTitle className="text-sm">Show on the public page</TileTitle>
-						<TileDescription className="text-xs leading-normal!">
-							Published articles that are public, in public collections, appear under Knowledge base on your
-							organization's public page.
-							{!isAdmin && " Only organization admins can change this."}
-						</TileDescription>
-					</TileHeader>
-					<TileAction>
-						<Switch
-							checked={publicEnabled}
-							disabled={!isAdmin || savingPublic}
-							onCheckedChange={(checked) => void togglePublic(checked)}
-						/>
-					</TileAction>
-				</Tile>
-			</div>
-			<Label variant={"subheading"}>Tags</Label>
-			<p className="text-sm text-muted-foreground">
-				Tags group related articles across collections. They're separate from task and release labels.
-			</p>
-			{isLoading ? (
-				<div className="h-24 animate-pulse rounded-lg bg-muted/40" />
-			) : (
-				<div className="bg-card rounded-lg flex flex-col">
-					{canManage && (
-						<KbTagRow
-							privateBlockedMessage={privateBlockedMessage}
-							onCreate={async (input) => !!(await actions.createTag(input))}
-						/>
-					)}
-					{tags.map((tag) => (
-						<KbTagRow
-							key={tag.id}
-							tag={tag}
-							articleCount={articleCounts.get(tag.id) ?? 0}
-							disabled={!canManage}
-							privateBlockedMessage={privateBlockedMessage}
-							onUpdate={actions.updateTag}
-							onDelete={actions.deleteTag}
-						/>
-					))}
-					{!canManage && tags.length === 0 && <p className="p-3 text-sm text-muted-foreground">No tags yet.</p>}
-				</div>
-			)}
-		</div>
+		<>
+			<SettingsSection title="Public page">
+				<SettingsCard>
+					<Tile className="md:w-full" variant={"transparent"}>
+						<TileHeader className="md:w-full">
+							<TileTitle className="text-sm">Show on the public page</TileTitle>
+							<TileDescription className="text-xs leading-normal!">
+								Published articles that are public, in public collections, appear under Knowledge base on your
+								organization's public page.
+								{!isAdmin && " Only organization admins can change this."}
+							</TileDescription>
+						</TileHeader>
+						<TileAction>
+							<Switch
+								checked={publicEnabled}
+								disabled={!isAdmin || savingPublic}
+								onCheckedChange={(checked) => void togglePublic(checked)}
+							/>
+						</TileAction>
+					</Tile>
+				</SettingsCard>
+			</SettingsSection>
+			<SettingsSection title="Tags">
+				{isLoading ? (
+					<div className="h-24 animate-pulse rounded-lg bg-muted/40" />
+				) : (
+					<SettingsCard>
+						{canManage && (
+							<KbTagRow
+								privateBlockedMessage={privateBlockedMessage}
+								onCreate={async (input) => !!(await actions.createTag(input))}
+							/>
+						)}
+						{tags.map((tag) => (
+							<KbTagRow
+								key={tag.id}
+								tag={tag}
+								articleCount={articleCounts.get(tag.id) ?? 0}
+								disabled={!canManage}
+								privateBlockedMessage={privateBlockedMessage}
+								onUpdate={actions.updateTag}
+								onDelete={actions.deleteTag}
+							/>
+						))}
+						{!canManage && tags.length === 0 && <p className="p-3 text-sm text-muted-foreground">No tags yet.</p>}
+					</SettingsCard>
+				)}
+			</SettingsSection>
+		</>
 	);
 }

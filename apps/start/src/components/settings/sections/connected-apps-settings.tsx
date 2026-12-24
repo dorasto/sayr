@@ -11,7 +11,6 @@ import {
 import { Avatar, AvatarFallback } from "@repo/ui/components/avatar";
 import { Button } from "@repo/ui/components/button";
 import { Tile, TileAction, TileDescription, TileHeader, TileIcon, TileTitle } from "@repo/ui/components/doras-ui/tile";
-import { Label } from "@repo/ui/components/label";
 import { Skeleton } from "@repo/ui/components/skeleton";
 import { IconPlugConnected } from "@tabler/icons-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -53,13 +52,6 @@ export function ConnectedAppsSettings() {
 
 	return (
 		<div className="flex flex-col gap-2">
-			<div className="flex flex-col">
-				<Label variant="subheading">Connected apps</Label>
-				<span className="text-xs text-muted-foreground">
-					AI assistants and other apps you've allowed to act on your behalf through Sayr's MCP server.
-				</span>
-			</div>
-
 			{apps.isError ? (
 				<div className="flex items-center justify-between gap-3 rounded-lg bg-card p-4 text-sm">
 					<span className="text-muted-foreground">We could not load your connected apps.</span>
