@@ -47,6 +47,14 @@ export function getKnowledgeBaseAction(orgId: string) {
 	return request<KbAdminData>("GET", `?org_id=${encodeURIComponent(orgId)}`);
 }
 
+/** The article an old slug currently redirects to, or null (SAY-125). */
+export function getKbArticleSlugRedirectAction(orgId: string, slug: string) {
+	return request<{ id: string; title: string } | null>(
+		"GET",
+		`/article/slug-redirect?org_id=${encodeURIComponent(orgId)}&slug=${encodeURIComponent(slug)}`
+	);
+}
+
 export function getKbArticleAction(orgId: string, articleId: string) {
 	return request<KbAdminArticle>(
 		"GET",

@@ -17,6 +17,7 @@ import {
 	getKbAdminArticles,
 	getKbArticleDraft,
 	getKbArticleFeedbackByReader,
+	getKbArticleSlugRedirectTarget,
 	getKbArticleVersion,
 	getKbCollection,
 	getKbUsage,
@@ -442,6 +443,21 @@ apiRouteAdminKnowledgeBase.delete("/collection/delete", async (c) => {
 });
 
 // ─── Articles ────────────────────────────────────────────────────────────────
+
+/**
+ * Which article an old slug currently redirects to, so the slug field can warn before taking it over (SAY-125).
+ * Members only. `data` is null when the slug isn't a redirect.
+ */
+apiRouteAdminKnowledgeBase.get("/article/slug-redirect", async (c) => {
+	const session = c.get("session");
+	const orgId = c.req.query("org_id") ?? "";
+	if (!orgId || !(await isOrganizationMember(orgId, session?.userId ?? ""))) {
+		return c.json(denied("view this knowledge base"), 401);
+	}
+	const slug = generateSlug(c.req.query("slug") ?? "");
+	if (!slug) return c.json({ success: true, data: null });
+	return c.json({ success: true, data: await getKbArticleSlugRedirectTarget(orgId, slug) });
+});
 
 apiRouteAdminKnowledgeBase.get("/article/:articleId", async (c) => {
 	const session = c.get("session");

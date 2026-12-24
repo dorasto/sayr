@@ -1158,6 +1158,26 @@ export async function resolveKbSlugRedirect(orgId: string, kind: "collection" | 
 	return kind === "collection" ? row.collectionSlug : row.articleSlug;
 }
 
+/**
+ * The article an old article slug redirects to, for warning an editor before they take that slug (SAY-125).
+ * Members only: it names the article whatever its visibility.
+ */
+export async function getKbArticleSlugRedirectTarget(orgId: string, fromSlug: string) {
+	const [row] = await db
+		.select({ id: schema.kbArticle.id, title: schema.kbArticle.title })
+		.from(schema.kbSlugRedirect)
+		.innerJoin(schema.kbArticle, eq(schema.kbArticle.id, schema.kbSlugRedirect.articleId))
+		.where(
+			and(
+				eq(schema.kbSlugRedirect.organizationId, orgId),
+				eq(schema.kbSlugRedirect.kind, "article"),
+				eq(schema.kbSlugRedirect.fromSlug, fromSlug)
+			)
+		)
+		.limit(1);
+	return row ?? null;
+}
+
 // ─── Votes and feedback ──────────────────────────────────────────────────────
 
 /**

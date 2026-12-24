@@ -35,6 +35,7 @@ import {
 	IconDots,
 	IconEyeOff,
 	IconFolder,
+	IconInfoCircle,
 	IconLayoutSidebarRight,
 	IconLayoutSidebarRightFilled,
 	IconLink,
@@ -43,6 +44,7 @@ import {
 	IconTrash,
 	IconUsers,
 } from "@tabler/icons-react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import type { NodeJSON } from "prosekit/core";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -86,8 +88,10 @@ import { DiffViewer } from "@/components/prosekit/diff-viewer";
 import Editor from "@/components/prosekit/editor";
 import { getVisibilityOptions } from "@/components/tasks/actions";
 import { useLayoutOrganization } from "@/contexts/ContextOrg";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import type { MentionContext } from "@/hooks/useMentionUsers";
 import {
+	getKbArticleSlugRedirectAction,
 	publishKbArticleAction,
 	restoreKbArticleVersionAction,
 	unpublishKbArticleAction,
@@ -183,7 +187,7 @@ function slugifyAsTyped(value: string) {
 }
 
 function SlugField({ article, editable }: { article: ArticleItem; editable: boolean }) {
-	const { actions } = useKnowledgeBaseContext();
+	const { organization, actions } = useKnowledgeBaseContext();
 	const [open, setOpen] = useState(false);
 	const [slug, setSlug] = useState(article.slug);
 	const [saving, setSaving] = useState(false);
@@ -192,6 +196,16 @@ function SlugField({ article, editable }: { article: ArticleItem; editable: bool
 	}, [open, article.slug]);
 	// Same rules as the server (`generateSlug`), which also checks no other article uses it.
 	const next = generateSlug(slug);
+	// An old slug that redirects to another article: taking it sends that article's old links here (SAY-125).
+	const checkSlug = useDebouncedValue(next, 300);
+	const redirect = useQuery({
+		queryKey: ["kb-slug-redirect", organization.id, checkSlug],
+		queryFn: async () => (await getKbArticleSlugRedirectAction(organization.id, checkSlug)).data ?? null,
+		enabled: open && !!checkSlug && checkSlug !== article.slug,
+		staleTime: 30_000,
+	});
+	const redirectsElsewhere =
+		checkSlug === next && redirect.data && redirect.data.id !== article.id ? redirect.data : null;
 	const submit = async () => {
 		if (!next || next === article.slug) return setOpen(false);
 		setSaving(true);
@@ -232,6 +246,15 @@ function SlugField({ article, editable }: { article: ArticleItem; editable: bool
 						</InputGroupButton>
 					</InputGroupAddon>
 				</InputGroup>
+				{redirectsElsewhere && (
+					<p className="mt-2 flex gap-1.5 px-1 text-xs text-muted-foreground">
+						<IconInfoCircle className="mt-px size-3.5 shrink-0" />
+						<span>
+							Old links to “{redirectsElsewhere.title || "Untitled"}” use this slug. Saving sends them here
+							instead.
+						</span>
+					</p>
+				)}
 			</PopoverContent>
 		</Popover>
 	);
