@@ -1,5 +1,6 @@
 import { IconFileText, IconList } from "@tabler/icons-react";
 import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import type { KbHeading } from "@/lib/portal/kb";
 import type { PublicKbArticleSummary } from "@/lib/serverFunctions/publicKnowledgeBase";
 import { KbRailSection } from "./KbRailSection";
@@ -13,9 +14,14 @@ interface KbArticleRailProps {
 	headings: ReadonlyArray<KbHeading>;
 	activeHeadingId: string | null;
 	siblings: ReadonlyArray<PublicKbArticleSummary>;
+	/** Members only: the "Open in the admin app" icon, shown on the first tile. */
+	adminAction?: ReactNode;
 }
 
-/** An article page's panel: "On this page" (when it has headings) and the collection's other articles. */
+/**
+ * An article page's panel: "On this page" (when it has headings) and the collection's other articles. Members get the
+ * admin link on whichever tile comes first (the panel header that holds it on posts and releases is hidden here).
+ */
 export function KbArticleRail({
 	orgSlug,
 	collection,
@@ -23,18 +29,25 @@ export function KbArticleRail({
 	headings,
 	activeHeadingId,
 	siblings,
+	adminAction,
 }: KbArticleRailProps) {
+	const showToc = headings.length > 0;
 	return (
 		<div className="flex flex-col gap-3">
-			{headings.length > 0 && (
-				<KbRailSection icon={<IconList />} title="On this page">
+			{showToc && (
+				<KbRailSection icon={<IconList />} title="On this page" action={adminAction}>
 					<nav aria-label="On this page" className="px-1.5 pb-1.5">
 						<KbToc headings={headings} activeId={activeHeadingId} />
 					</nav>
 				</KbRailSection>
 			)}
-			{siblings.length > 1 && (
-				<KbRailSection icon={<IconFileText />} title={`More in ${collection.name}`}>
+			{/* Shown to members even when it's the only article, so the admin link always has a tile. */}
+			{(siblings.length > 1 || (!showToc && adminAction)) && (
+				<KbRailSection
+					icon={<IconFileText />}
+					title={`More in ${collection.name}`}
+					action={showToc ? undefined : adminAction}
+				>
 					<nav aria-label={`Articles in ${collection.name}`} className="flex flex-col">
 						{siblings.map((article) => (
 							<Link

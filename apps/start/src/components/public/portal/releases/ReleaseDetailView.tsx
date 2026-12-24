@@ -1,10 +1,9 @@
 import type { schema } from "@repo/database";
 import { Avatar, AvatarFallback, AvatarImage } from "@repo/ui/components/avatar";
-import { Button } from "@repo/ui/components/button";
 import { Skeleton } from "@repo/ui/components/skeleton";
 import { cn } from "@repo/ui/lib/utils";
 import { ensureCdnUrl, formatCount, formatDate, formatTaskKey, getDisplayName, getInitials } from "@repo/util";
-import { IconArrowUpRight, IconChevronUp, IconRocket } from "@tabler/icons-react";
+import { IconChevronUp, IconRocket } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useMemo, useRef } from "react";
@@ -12,6 +11,7 @@ import { Page } from "@/components/generic/page";
 import RenderIcon from "@/components/generic/RenderIcon";
 import { usePage, usePanel } from "@/components/generic/use-page";
 import { DESCRIPTION_PROSE } from "@/components/public/portal/post/prose";
+import { OpenInAdminButton } from "@/components/public/portal/ui/OpenInAdminButton";
 import { SegmentedProgress } from "@/components/public/portal/ui/SegmentedProgress";
 import { StatusChip } from "@/components/public/portal/ui/StatusChip";
 import { PublicReleaseDiscussion } from "@/components/public/releases/public-release-discussion";
@@ -123,28 +123,7 @@ export function ReleaseDetailView({ release, tasks, orgId, orgSlug, statusUpdate
 		if (!panel.isRegistered) return;
 		sidebarActions.setPanelHeader(PUBLIC_RELEASE_DETAIL_PANEL_ID, {
 			title: panelTitle,
-			actions:
-				isMember && orgId ? (
-					<Button
-						variant="ghost"
-						size="sm"
-						className="h-6 w-6 gap-2 p-1"
-						aria-label="Open internally"
-						tooltipText="Open in the admin app"
-						tooltipSide="bottom"
-						nativeButton={false}
-						render={
-							// biome-ignore lint/a11y/useAnchorContent: the Button supplies the icon and aria-label
-							<a
-								href={`${import.meta.env.VITE_URL_ROOT}/${orgId}/releases/${release.slug}`}
-								target="_blank"
-								rel="noopener noreferrer"
-							/>
-						}
-					>
-						<IconArrowUpRight aria-hidden />
-					</Button>
-				) : undefined,
+			actions: isMember && orgId ? <OpenInAdminButton path={`/${orgId}/releases/${release.slug}`} /> : undefined,
 		});
 	}, [panel.isRegistered, panelTitle, isMember, orgId, release.slug]);
 

@@ -6,6 +6,9 @@ import { useMemo } from "react";
 import { Page } from "@/components/generic/page";
 import { BoardPageBar } from "@/components/public/portal/board/BoardPageBar";
 import { DESCRIPTION_PROSE } from "@/components/public/portal/post/prose";
+import { OpenInAdminButton } from "@/components/public/portal/ui/OpenInAdminButton";
+import { usePublicOrganizationLayout } from "@/contexts/publicContextOrg";
+import { useIsOrgMember } from "@/hooks/useIsOrgMember";
 import { getAdjacentArticles } from "@/lib/portal/kb";
 import type { PublicKbArticleResult, PublicKbArticleSummary } from "@/lib/serverFunctions/publicKnowledgeBase";
 import { KbArticleFeedback } from "./KbArticleFeedback";
@@ -38,6 +41,13 @@ export function KbArticleView({ orgSlug, article, collection, siblings }: KbArti
 	const headingIds = useMemo(() => article.headings.map((h) => h.id), [article.headings]);
 	const activeHeadingId = useActiveHeading(headingIds);
 	const { previous, next } = getAdjacentArticles(siblings, article.id);
+	const { organization } = usePublicOrganizationLayout();
+	const isMember = useIsOrgMember(organization);
+	const adminAction = useMemo(
+		() =>
+			isMember ? <OpenInAdminButton path={`/${organization.id}/kb/${collection.id}/${article.id}`} /> : undefined,
+		[isMember, organization.id, collection.id, article.id]
+	);
 
 	const rail = useMemo(
 		() => (
@@ -48,9 +58,10 @@ export function KbArticleView({ orgSlug, article, collection, siblings }: KbArti
 				headings={article.headings}
 				activeHeadingId={activeHeadingId}
 				siblings={siblings}
+				adminAction={adminAction}
 			/>
 		),
-		[orgSlug, collection, article.id, article.headings, activeHeadingId, siblings]
+		[orgSlug, collection, article.id, article.headings, activeHeadingId, siblings, adminAction]
 	);
 	const panels = useKbPanel(rail);
 
