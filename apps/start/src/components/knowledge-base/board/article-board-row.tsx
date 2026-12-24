@@ -212,8 +212,8 @@ export function ArticleBoardRow({ item: article }: BoardEntityRowProps<ArticleIt
 	return (
 		<div className="group flex h-7 items-center gap-2 rounded-xl px-2 text-xs transition-all hover:bg-accent">
 			<Link
-				to="/$orgId/knowledge-base/$articleId"
-				params={{ orgId: article.organizationId, articleId: article.id }}
+				to="/$orgId/kb/$collectionId/$articleId"
+				params={{ orgId: article.organizationId, collectionId: article.collectionId, articleId: article.id }}
 				className="flex min-w-0 flex-1 items-center gap-2"
 			>
 				<ArticleStatusGlyph article={article} />
@@ -244,8 +244,8 @@ export function ArticleBoardRow({ item: article }: BoardEntityRowProps<ArticleIt
 export function ArticleBoardCard({ item: article }: BoardEntityCardProps<ArticleItem>) {
 	return (
 		<Link
-			to="/$orgId/knowledge-base/$articleId"
-			params={{ orgId: article.organizationId, articleId: article.id }}
+			to="/$orgId/kb/$collectionId/$articleId"
+			params={{ orgId: article.organizationId, collectionId: article.collectionId, articleId: article.id }}
 			className={cn(
 				"group flex flex-col gap-2 rounded-lg border bg-card p-3 text-xs transition-colors hover:bg-accent"
 			)}

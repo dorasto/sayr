@@ -143,8 +143,8 @@ function NewArticleButton() {
 		setCreating(false);
 		if (created) {
 			void navigate({
-				to: "/$orgId/knowledge-base/$articleId",
-				params: { orgId: organization.id, articleId: created.id },
+				to: "/$orgId/kb/$collectionId/$articleId",
+				params: { orgId: organization.id, collectionId: created.collectionId, articleId: created.id },
 			});
 		}
 	};

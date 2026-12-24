@@ -198,7 +198,7 @@ function OrgSectionNav({ organization, onNavigate }: { organization: Organizatio
 				isActive={activeItemId === sidebarItemId.orgKnowledgeBase(organization.id)}
 			>
 				<Link
-					to="/$orgId/knowledge-base"
+					to="/$orgId/kb"
 					params={{ orgId: organization.id }}
 					onClick={() => {
 						markSidebarClick(sidebarItemId.orgKnowledgeBase(organization.id));

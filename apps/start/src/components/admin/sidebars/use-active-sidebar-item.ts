@@ -70,7 +70,7 @@ export function useActiveSidebarItem(): string | undefined {
 				{ id: sidebarItemId.orgOverview(org.id), pathname: `/${org.id}` },
 				{ id: sidebarItemId.orgTasks(org.id), pathname: `/${org.id}/tasks` },
 				{ id: sidebarItemId.orgReleases(org.id), pathname: `/${org.id}/releases`, prefix: true },
-				{ id: sidebarItemId.orgKnowledgeBase(org.id), pathname: `/${org.id}/knowledge-base`, prefix: true }
+				{ id: sidebarItemId.orgKnowledgeBase(org.id), pathname: `/${org.id}/kb`, prefix: true }
 			);
 			for (const orgView of orgViews[org.id] ?? []) {
 				list.push({

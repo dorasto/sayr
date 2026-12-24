@@ -87,7 +87,7 @@ export function useOrgCommands() {
 							id: `org-go-knowledge-base-${orgId}`,
 							label: "Go to knowledge base",
 							icon: <IconBook size={16} className="opacity-60" aria-hidden="true" />,
-							action: () => navigate({ to: "/$orgId/knowledge-base", params: { orgId } }),
+							action: () => navigate({ to: "/$orgId/kb", params: { orgId } }),
 							keywords: "kb help articles docs collections",
 						},
 						{

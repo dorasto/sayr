@@ -26,7 +26,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@repo/ui/components/tooltip";
 import { useStateManagement } from "@repo/ui/hooks/useStateManagement.ts";
 import { cn } from "@repo/ui/lib/utils";
-import { ensureCdnUrl, formatDateCompact, formatDateTime } from "@repo/util";
+import { ensureCdnUrl, formatDateCompact, formatDateTime, generateSlug } from "@repo/util";
 import {
 	IconAlertTriangle,
 	IconArrowBackUp,
@@ -43,7 +43,7 @@ import {
 	IconTrash,
 	IconUsers,
 } from "@tabler/icons-react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import type { NodeJSON } from "prosekit/core";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/generic/PageHeader";
@@ -170,6 +170,17 @@ const FIELD_TRIGGER = "bg-transparent p-1 h-auto w-fit";
 const FIELD_ROW = "flex h-[26px] w-fit items-center gap-2 p-1 text-xs";
 
 /** Edits the slug in a popover, like the collection popover. */
+/**
+ * A slug while it's being typed: lowercase letters, numbers and single hyphens, so spaces and symbols turn into "-"
+ * as you go. A trailing hyphen is kept so you can keep typing; `generateSlug` trims it on save.
+ */
+function slugifyAsTyped(value: string) {
+	return value
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-+/, "");
+}
+
 function SlugField({ article, editable }: { article: ArticleItem; editable: boolean }) {
 	const { actions } = useKnowledgeBaseContext();
 	const [open, setOpen] = useState(false);
@@ -178,7 +189,8 @@ function SlugField({ article, editable }: { article: ArticleItem; editable: bool
 	useEffect(() => {
 		if (open) setSlug(article.slug);
 	}, [open, article.slug]);
-	const next = slug.trim();
+	// Same rules as the server (`generateSlug`), which also checks no other article uses it.
+	const next = generateSlug(slug);
 	const submit = async () => {
 		if (!next || next === article.slug) return setOpen(false);
 		setSaving(true);
@@ -208,7 +220,7 @@ function SlugField({ article, editable }: { article: ArticleItem; editable: bool
 						placeholder="article-slug"
 						className="font-mono text-xs"
 						autoFocus
-						onChange={(event) => setSlug(event.target.value)}
+						onChange={(event) => setSlug(slugifyAsTyped(event.target.value))}
 						onKeyDown={(event) => {
 							if (event.key === "Enter") void submit();
 						}}
@@ -793,6 +805,17 @@ function ArticlePage({
 	useEffect(() => {
 		if (publishedKey) void refresh();
 	}, [publishedKey, refresh]);
+	// The URL names the article's collection; if it's moved (or the link was old), show the right one.
+	const { collectionId: urlCollectionId } = useParams({ strict: false });
+	const collectionId = article?.collectionId;
+	useEffect(() => {
+		if (!collectionId || !urlCollectionId || urlCollectionId === collectionId) return;
+		void navigate({
+			to: "/$orgId/kb/$collectionId/$articleId",
+			params: { orgId: organization.id, collectionId, articleId },
+			replace: true,
+		});
+	}, [collectionId, urlCollectionId, navigate, organization.id, articleId]);
 	// Nothing to review (reloaded, or someone else published): back to the draft.
 	useEffect(() => {
 		if (view.kind === "review" && !reviewDoc) setView({ kind: "draft" });
@@ -957,7 +980,7 @@ function ArticlePage({
 							</Button>
 						</Link>
 						<span className="text-muted-foreground text-xs">/</span>
-						<Link to="/$orgId/knowledge-base" params={{ orgId: organization.id }}>
+						<Link to="/$orgId/kb" params={{ orgId: organization.id }}>
 							<Button
 								variant={"primary"}
 								className="w-fit text-xs p-1 h-auto rounded-lg bg-transparent gap-1"
@@ -1097,7 +1120,7 @@ function ArticlePage({
 				) : (
 					<div className="m-6 flex flex-col items-center gap-3 rounded-lg border border-dashed p-12 text-center">
 						<p className="text-sm text-muted-foreground">This article doesn't exist or was deleted.</p>
-						<Link to="/$orgId/knowledge-base" params={{ orgId: organization.id }}>
+						<Link to="/$orgId/kb" params={{ orgId: organization.id }}>
 							<Button size="sm" variant="outline">
 								Back to the knowledge base
 							</Button>
@@ -1108,7 +1131,7 @@ function ArticlePage({
 			<DeleteArticleDialog
 				article={deleteOpen ? article : null}
 				onClose={() => setDeleteOpen(false)}
-				onDeleted={() => void navigate({ to: "/$orgId/knowledge-base", params: { orgId: organization.id } })}
+				onDeleted={() => void navigate({ to: "/$orgId/kb", params: { orgId: organization.id } })}
 			/>
 		</Page>
 	);
