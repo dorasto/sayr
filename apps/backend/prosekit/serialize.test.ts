@@ -59,3 +59,42 @@ describe("flat editor lists", () => {
 		);
 	});
 });
+
+describe("Markdown attribute escaping", () => {
+	it("keeps media attrs inside their quotes", () => {
+		const md = prosekitJSONToMarkdown(
+			doc({ type: "image", attrs: { src: 'x" onerror="alert(1)', width: '1" onload="x', height: 20 } })
+		);
+		expect(md).toBe('<img src="x&quot; onerror=&quot;alert(1)" />');
+	});
+
+	it("keeps normal media as it was", () => {
+		const md = prosekitJSONToMarkdown(
+			doc({ type: "image", attrs: { src: "https://cdn.sayr.io/a.png?w=1&h=2", width: 300, height: 200 } })
+		);
+		expect(md).toBe('<img src="https://cdn.sayr.io/a.png?w=1&amp;h=2" width="300" height="200" />');
+	});
+
+	it("keeps a link destination and title from ending early", () => {
+		const md = prosekitJSONToMarkdown(
+			doc({
+				type: "paragraph",
+				content: [
+					{
+						type: "text",
+						text: "docs",
+						marks: [{ type: "link", attrs: { href: "https://a.io/x)<img src=y>", title: 'a "b"' } }],
+					},
+				],
+			})
+		);
+		expect(md).toBe('[docs](https://a.io/x\\)%3Cimg%20src=y%3E "a \\"b\\"")');
+	});
+
+	it("drops characters that would end a code fence's language", () => {
+		const md = prosekitJSONToMarkdown(
+			doc({ type: "codeBlock", attrs: { language: "ts\n<script>" }, content: [text("let a = 1;")] })
+		);
+		expect(md.split("\n")[0]).toBe("```tsscript");
+	});
+});

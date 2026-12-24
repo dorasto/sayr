@@ -30,6 +30,8 @@ function useKbResource<T>(
     loadRef.current = load;
 
     useEffect(() => {
+        // Set on every setup: StrictMode runs setup, cleanup, setup again on the same refs.
+        mountedRef.current = true;
         return () => {
             mountedRef.current = false;
         };
@@ -37,7 +39,14 @@ function useKbResource<T>(
 
     const fetchData = useCallback(
         async (opts: RequestOptions = {}) => {
-            if (key === null) return;
+            if (key === null) {
+                // Nothing to load: clear the last result and drop any response still on its way.
+                latestRequestRef.current++;
+                setData(null);
+                setError(null);
+                setLoading(false);
+                return;
+            }
             setLoading(true);
             setError(null);
             const requestId = ++latestRequestRef.current;
@@ -128,17 +137,24 @@ export function useKbArticles(slug?: string, params?: KbArticleListParams, event
  * @since v1.3.0
  */
 export function useKbArticle(slug?: string, articleSlug?: string, eventsUrl?: string) {
-    const articleIdRef = useRef<string | null>(null);
+    const key = slug && articleSlug ? `${slug}/${articleSlug}` : null;
+    // The article's ID for this key. Kept through a failed refetch (e.g. it was hidden) so republishing it still
+    // reloads; until it's known, any article event reloads.
+    const articleIdRef = useRef<{ key: string | null; id: string | null }>({ key, id: null });
+    if (articleIdRef.current.key !== key) articleIdRef.current = { key, id: null };
     const result = useKbResource<KbArticle>(
-        slug && articleSlug ? `${slug}/${articleSlug}` : null,
+        key,
         (opts) => Sayr.org.kb.article(slug ?? "", articleSlug ?? "", opts),
         eventsUrl,
         {
-            UPDATE_KB_PUBLIC_ARTICLE: (eventData) => eventData?.articleId === articleIdRef.current,
+            UPDATE_KB_PUBLIC_ARTICLE: (eventData) => {
+                const id = articleIdRef.current.id;
+                return id === null || eventData?.articleId === id;
+            },
             UPDATE_KB_PUBLIC_INDEX: always,
         },
     );
-    articleIdRef.current = result.data?.id ?? null;
+    if (result.data) articleIdRef.current.id = result.data.id;
     const { data, ...rest } = result;
     return { article: data, ...rest };
 }

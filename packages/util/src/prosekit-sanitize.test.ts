@@ -44,7 +44,38 @@ describe("sanitizeDocJSON", () => {
 		const [bad, good] = out.content?.[0]?.content ?? [];
 		expect(bad?.text).toBe("bad");
 		expect(bad?.marks).toEqual([]);
-		expect(good?.marks).toHaveLength(1);
+		expect(good?.marks).toEqual([{ type: "link", attrs: { href: "https://sayr.io/docs" } }]);
+	});
+
+	it("checks the scheme a browser sees, ignoring tabs and newlines", () => {
+		const hrefs = ["java\tscript:0//%0aalert(1)", " java\nscript:alert(1)", "\u0001javascript:alert(1)"];
+		const out = sanitizeDocJSON(
+			doc([
+				{
+					type: "paragraph",
+					content: hrefs.map((href) => ({ type: "text", text: "x", marks: [{ type: "link", attrs: { href } }] })),
+				},
+			])
+		);
+		expect(out.content?.[0]?.content?.map((node) => node.marks)).toEqual([[], [], []]);
+	});
+
+	it("keeps absolute https and mailto links as they are", () => {
+		const out = sanitizeDocJSON(
+			doc([
+				{
+					type: "paragraph",
+					content: [
+						{ type: "text", text: "a", marks: [{ type: "link", attrs: { href: "https://sayr.io/a?b=1" } }] },
+						{ type: "text", text: "m", marks: [{ type: "link", attrs: { href: "mailto:team@sayr.io" } }] },
+					],
+				},
+			])
+		);
+		expect(out.content?.[0]?.content?.map((node) => node.marks?.[0]?.attrs?.href)).toEqual([
+			"https://sayr.io/a?b=1",
+			"mailto:team@sayr.io",
+		]);
 	});
 
 	it("nulls unsafe media sources and keeps safe ones", () => {

@@ -288,8 +288,10 @@ An organization's public help center: published, public articles in public
 collections, and public tags. Drafts, reader feedback, private articles and
 private tags are never included. Only available when the organization has turned
 its public knowledge base on; otherwise every call fails with
-`"Knowledge base not available"`. Responses may be cached for up to a minute and
-are rate limited per IP address (120 requests a minute).
+`"Knowledge base not available"`. Responses may be cached for up to a minute, and
+a cache may serve a stale copy for up to 5 more minutes while it refreshes (pass
+`{ cache: "no-cache" }` to skip it). Calls are rate limited per IP address (120
+requests a minute).
 
 ### Collections and Tags
 

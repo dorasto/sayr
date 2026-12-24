@@ -68,18 +68,33 @@ export function normalizeDocJSON<T extends DocNodeJSON>(node: T): T {
 	return normalizeNode(node) as T;
 }
 
-function isSafeMark(mark: MarkJSON): boolean {
-	if (mark.type !== "link") return true;
+/**
+ * The href a stored link should render with, or null to drop the link. Tabs and newlines are removed and surrounding
+ * whitespace/control characters trimmed first, as the URL parser does, so the scheme checked is the one a browser
+ * sees (`java\tscript:` is `javascript:`). Scheme-less hrefs become `https://...`, matching the editor (`normalizeUrl`
+ * in @repo/ui), so renderers outside the editor don't emit them as relative links.
+ */
+function safeLinkHref(href: string): string | null {
+	// biome-ignore lint/suspicious/noControlCharactersInRegex: trimming control chars is the point
+	const cleaned = href.replace(/[\t\n\r]/g, "").replace(/^[\u0000- ]+|[\u0000- ]+$/g, "");
+	if (!cleaned) return null;
+	const target = SCHEME_PATTERN.test(cleaned) ? cleaned : `https://${cleaned}`;
+	return isSafeLinkHref(target) ? target : null;
+}
+
+/** The mark as it should render, or null to drop it (an unsafe link; its text stays). */
+function sanitizeMark(mark: MarkJSON): MarkJSON | null {
+	if (mark.type !== "link") return mark;
 	const href = mark.attrs?.href;
-	if (typeof href !== "string") return false;
-	// Scheme-less hrefs are treated as `https://`, matching the editor (`normalizeUrl` in @repo/ui).
-	return isSafeLinkHref(SCHEME_PATTERN.test(href) ? href : `https://${href}`);
+	const safe = typeof href === "string" ? safeLinkHref(href) : null;
+	if (safe === null) return null;
+	return safe === href ? mark : { ...mark, attrs: { ...mark.attrs, href: safe } };
 }
 
 function sanitizeNode(node: DocNodeJSON): DocNodeJSON {
 	const next: DocNodeJSON = { ...node };
 	if (node.marks) {
-		next.marks = node.marks.filter(isSafeMark);
+		next.marks = node.marks.map(sanitizeMark).filter((mark): mark is MarkJSON => mark !== null);
 	}
 	const attrs = normalizeNodeAttrs(node);
 	if (attrs !== node.attrs) next.attrs = attrs;
@@ -96,9 +111,9 @@ function sanitizeNode(node: DocNodeJSON): DocNodeJSON {
 /**
  * Returns a copy of a ProseKit document with unsafe URLs removed, for paths that serialize stored content through the
  * schema's raw `toDOM` (SSR HTML, the comment-history diff viewer, the public knowledge base API) and so bypass the
- * React link view's own check. Link marks whose href isn't `http(s)`/`mailto` (scheme-less hrefs are treated as
- * `https://`, matching the editor) are dropped, keeping their text; media `src`s that aren't `http(s)`, relative or
- * `data:image/` are nulled.
+ * React link view's own check. Link marks whose href isn't `http(s)`/`mailto` are dropped, keeping their text;
+ * scheme-less hrefs are rewritten to `https://...`, matching the editor. Media `src`s that aren't `http(s)`, relative
+ * or `data:image/` are nulled.
  */
 export function sanitizeDocJSON<T extends DocNodeJSON>(node: T): T {
 	return sanitizeNode(node) as T;

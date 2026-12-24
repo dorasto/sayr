@@ -16,13 +16,20 @@ import type { AppEnv } from "@/index";
 import { getClientIP } from "@/util";
 import { checkFixedWindowRateLimit } from "../../../../lib/rateLimit";
 import { describeOkNotFound } from "../../../../openapi/helpers";
-import { ApiErrorResponse, errorResponse, paginatedSuccessResponse, successResponse } from "../../../../responses";
+import {
+	ApiErrorResponse,
+	ApiPaginatedResponse,
+	errorResponse,
+	paginatedSuccessResponse,
+	successResponse,
+} from "../../../../responses";
 import {
 	type PublicKbTag,
 	publicKbArticleUrl,
-	publicKbCollectionUrl,
 	toPublicApiKbArticle,
 	toPublicApiKbArticleSummary,
+	toPublicApiKbCollection,
+	toPublicApiKbTagWithCount,
 } from "./serialize";
 
 /*
@@ -31,8 +38,9 @@ import {
  * - Only orgs with the public page AND the public knowledge base on (`isPublicKbEnabled`), as the portal pages.
  * - Only published, public articles in public collections, and public tags (the `listPublicKb*` / public-scope
  *   functions in @repo/database). Never drafts, feedback, private tags or authors.
- * - Responses may be cached for 60 seconds (`KB_CACHE_CONTROL`), so an article made private drops out within about a
- *   minute. Rate limited per IP (`KB_RATE_LIMIT` a minute).
+ * - Responses may be cached for 60 seconds, and a cache may then serve them for up to 5 more minutes while it refetches
+ *   (`KB_CACHE_CONTROL`), so an article made private can stay visible for up to about 6 minutes. Rate limited per IP
+ *   (`KB_RATE_LIMIT` a minute).
  */
 
 export const apiPublicKbV1 = new Hono<AppEnv>();
@@ -95,7 +103,7 @@ async function tagsByArticle(orgId: string, articleIds: string[]) {
 function positiveInt(value: string | undefined, fallback: number): number | null {
 	if (value === undefined || value === "") return fallback;
 	const n = Number(value);
-	return Number.isInteger(n) && n >= 1 ? n : null;
+	return Number.isSafeInteger(n) && n >= 1 ? n : null;
 }
 
 // ─── Schemas ─────────────────────────────────────────────────────────────────
@@ -132,7 +140,11 @@ const KbArticleSummaryAPISchema = z.object({
 const KbArticleAPISchema = KbArticleSummaryAPISchema.extend({
 	content: z.any().nullable().describe("Published content in ProseKit JSON format"),
 	contentHtml: z.string().describe("Published content rendered as HTML, with unsafe links and media removed"),
-	contentMarkdown: z.string().describe("Published content rendered as Markdown"),
+	contentMarkdown: z
+		.string()
+		.describe(
+			"Published content rendered as Markdown. Text is kept as written, so sanitize the result if your Markdown renderer allows raw HTML"
+		),
 });
 
 const KbSearchHitAPISchema = z.object({
@@ -152,7 +164,7 @@ apiPublicKbV1.get(
 	describeOkNotFound({
 		summary: "List Knowledge Base Collections",
 		description:
-			"The organization's public knowledge base collections that have at least one published, public article, in the order the organization set. Cached for up to 60 seconds.",
+			"The organization's public knowledge base collections that have at least one published, public article, in the order the organization set. Cached for up to 60 seconds, then may be served stale for up to 5 minutes while it refreshes.",
 		dataSchema: KbCollectionAPISchema.array(),
 		parameters: [orgSlugParam],
 		tags: ["Knowledge base"],
@@ -163,14 +175,7 @@ apiPublicKbV1.get(
 		if (found.error) return found.error;
 		const { org } = found;
 		const collections = await listPublicKbCollections(org.id);
-		return c.json(
-			successResponse(
-				collections.map((collection) => ({
-					...collection,
-					url: publicKbCollectionUrl(org.slug, collection.slug),
-				}))
-			)
-		);
+		return c.json(successResponse(collections.map((collection) => toPublicApiKbCollection(collection, org.slug))));
 	}
 );
 
@@ -180,7 +185,7 @@ apiPublicKbV1.get(
 	describeOkNotFound({
 		summary: "List Knowledge Base Tags",
 		description:
-			"Public tags used by at least one published, public article, by name, with how many articles have each. Cached for up to 60 seconds.",
+			"Public tags used by at least one published, public article, by name, with how many articles have each. Cached for up to 60 seconds, then may be served stale for up to 5 minutes while it refreshes.",
 		dataSchema: KbTagAPISchema.extend({
 			articleCount: z.number().describe("Number of public articles with this tag"),
 		}).array(),
@@ -191,7 +196,7 @@ apiPublicKbV1.get(
 	async (c) => {
 		const found = await findKbOrg(c);
 		if (found.error) return found.error;
-		return c.json(successResponse(await listPublicKbTags(found.org.id)));
+		return c.json(successResponse((await listPublicKbTags(found.org.id)).map(toPublicApiKbTagWithCount)));
 	}
 );
 
@@ -201,7 +206,7 @@ apiPublicKbV1.get(
 	describeOkNotFound({
 		summary: "List Knowledge Base Articles",
 		description:
-			"Published, public articles without their content, in the order the public knowledge base shows them (by collection, then article). Like the tasks list, `pagination` sits next to `data`. Cached for up to 60 seconds.",
+			"Published, public articles without their content, in the order the public knowledge base shows them (by collection, then article). Like the tasks list, `pagination` sits next to `data`. Cached for up to 60 seconds, then may be served stale for up to 5 minutes while it refreshes.",
 		dataSchema: KbArticleSummaryAPISchema.array(),
 		parameters: [
 			orgSlugParam,
@@ -235,7 +240,15 @@ apiPublicKbV1.get(
 			},
 		],
 		tags: ["Knowledge base"],
-		extraResponses: { ...invalidResponse, ...rateLimitedResponse },
+		extraResponses: {
+			// Replaces the plain 200 so the docs show `pagination` next to `data`.
+			200: {
+				description: "Paginated list",
+				content: { "application/json": { schema: resolver(ApiPaginatedResponse(KbArticleSummaryAPISchema)) } },
+			},
+			...invalidResponse,
+			...rateLimitedResponse,
+		},
 	}),
 	async (c) => {
 		const found = await findKbOrg(c);
@@ -289,7 +302,7 @@ apiPublicKbV1.get(
 	describeOkNotFound({
 		summary: "Search Knowledge Base",
 		description:
-			"Searches the titles, published text and public tags of public articles, best match first. A query under 2 characters returns no results. Cached for up to 60 seconds.",
+			"Searches the titles, published text and public tags of public articles, best match first. A query under 2 characters returns no results. Cached for up to 60 seconds, then may be served stale for up to 5 minutes while it refreshes.",
 		dataSchema: KbSearchHitAPISchema.array(),
 		parameters: [
 			orgSlugParam,
@@ -373,7 +386,7 @@ apiPublicKbV1.get(
 	describeOkNotFound({
 		summary: "Get Knowledge Base Article",
 		description:
-			"A published, public article with its content as ProseKit JSON, HTML and Markdown. An old slug (from before the article was renamed) returns the article too; compare the returned `slug` with the one requested to update links. Cached for up to 60 seconds.",
+			"A published, public article with its content as ProseKit JSON, HTML and Markdown. An old slug (from before the article was renamed) returns the article too; compare the returned `slug` with the one requested to update links. Cached for up to 60 seconds, then may be served stale for up to 5 minutes while it refreshes.",
 		dataSchema: KbArticleAPISchema,
 		parameters: [
 			orgSlugParam,

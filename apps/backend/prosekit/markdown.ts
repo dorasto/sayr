@@ -3,6 +3,40 @@ import { MarkdownSerializer } from "prosemirror-markdown";
 import { normalizeFlatLists } from "./normalizeLists";
 import { prosekitSchema } from "./schema";
 
+// Stored attrs are user-supplied; escape them for where they land so a value can't close the attribute, fence or
+// link and add HTML of its own. Text goes through MarkdownSerializer's Markdown escaping, which leaves HTML-looking
+// text (`<b>`) as typed, as in any Markdown: readers that render raw HTML must sanitize it.
+
+/** A value safe inside a double-quoted HTML attribute. */
+function escapeHtmlAttr(value: unknown): string {
+	return String(value ?? "")
+		.replace(/&/g, "&amp;")
+		.replace(/"/g, "&quot;")
+		.replace(/</g, "&lt;")
+		.replace(/>/g, "&gt;");
+}
+
+/** ` width="…" height="…"` when both are positive numbers, else nothing. */
+function mediaDims(width: unknown, height: unknown): string {
+	const w = Number(width);
+	const h = Number(height);
+	return w > 0 && h > 0 ? ` width="${Math.round(w)}" height="${Math.round(h)}"` : "";
+}
+
+/** A link destination that can't end the `(...)` early: spaces and angle brackets percent-encoded, parens escaped. */
+function markdownLinkDestination(href: unknown): string {
+	return String(href ?? "")
+		.replace(/[\s<>]/g, (ch) => encodeURIComponent(ch))
+		.replace(/[\\()]/g, (ch) => `\\${ch}`);
+}
+
+/** A link title for `"…"`: quotes and backslashes escaped, line breaks flattened. */
+function markdownLinkTitle(title: unknown): string {
+	return String(title)
+		.replace(/[\\"]/g, (ch) => `\\${ch}`)
+		.replace(/\s+/g, " ");
+}
+
 const markdownSerializer = new MarkdownSerializer(
 	{
 		doc: (state, node) => {
@@ -24,7 +58,9 @@ const markdownSerializer = new MarkdownSerializer(
 			state.wrapBlock("> ", null, node, () => state.renderContent(node));
 		},
 		codeBlock: (state, node) => {
-			state.write(`\`\`\`${node.attrs.language || ""}\n`);
+			// The info string can't hold a newline or backtick, or it would end the fence.
+			const language = String(node.attrs.language || "").replace(/[^\w+#.-]/g, "");
+			state.write(`\`\`\`${language}\n`);
 			state.text(node.textContent, false);
 			state.ensureNewLine();
 			state.write("```");
@@ -50,18 +86,16 @@ const markdownSerializer = new MarkdownSerializer(
 		},
 		image: (state, node) => {
 			const { src, width, height } = node.attrs;
-			const dims = width && height ? ` width="${width}" height="${height}"` : "";
-			state.write(`<img src="${src}"${dims} />`);
+			state.write(`<img src="${escapeHtmlAttr(src)}"${mediaDims(width, height)} />`);
 			state.closeBlock(node);
 		},
 		video: (state, node) => {
-			state.write(`<video src="${node.attrs.src}" controls></video>`);
+			state.write(`<video src="${escapeHtmlAttr(node.attrs.src)}" controls></video>`);
 			state.closeBlock(node);
 		},
 		gif: (state, node) => {
 			const { src, width, height } = node.attrs;
-			const dims = width && height ? ` width="${width}" height="${height}"` : "";
-			state.write(`<img src="${src}"${dims} />`);
+			state.write(`<img src="${escapeHtmlAttr(src)}"${mediaDims(width, height)} />`);
 			state.closeBlock(node);
 		},
 		mention: (state, node) => {
@@ -118,8 +152,9 @@ const markdownSerializer = new MarkdownSerializer(
 		link: {
 			open: "[",
 			close: (_, mark) => {
+				const href = markdownLinkDestination(mark.attrs.href);
 				const title = mark.attrs.title;
-				return title ? `](${mark.attrs.href} "${title}")` : `](${mark.attrs.href})`;
+				return title ? `](${href} "${markdownLinkTitle(title)}")` : `](${href})`;
 			},
 		},
 	}

@@ -36,7 +36,8 @@ const base = (slug: string) => `/v1/organization/${encodeURIComponent(slug)}/kb`
 
 /**
  * An organization's public knowledge base: published, public articles in public collections, and public tags. Only
- * available when the organization has turned its public knowledge base on. Responses may be cached for up to a minute.
+ * available when the organization has turned its public knowledge base on. Responses may be cached for up to a minute,
+ * then served stale for up to 5 more while the cache refreshes.
  *
  * @since v1.3.0
  */

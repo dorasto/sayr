@@ -117,6 +117,26 @@ export interface PublicKbArticleSource {
 
 export type PublicKbTag = { id: string; name: string; color: string | null };
 
+/** A public collection for the API (picks fields; never spread a row). */
+export function toPublicApiKbCollection(
+	collection: { id: string; name: string; slug: string; description: string | null; articleCount: number },
+	orgSlug: string
+) {
+	return {
+		id: collection.id,
+		name: collection.name,
+		slug: collection.slug,
+		description: collection.description,
+		articleCount: collection.articleCount,
+		url: publicKbCollectionUrl(orgSlug, collection.slug),
+	};
+}
+
+/** A public tag with its public article count, for the API. */
+export function toPublicApiKbTagWithCount(tag: PublicKbTag & { articleCount: number }) {
+	return { id: tag.id, name: tag.name, color: tag.color, articleCount: tag.articleCount };
+}
+
 /** An article in a list: no content, a plain-text excerpt instead. */
 export function toPublicApiKbArticleSummary(article: PublicKbArticleSource, orgSlug: string, tags: PublicKbTag[]) {
 	return {

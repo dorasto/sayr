@@ -4357,7 +4357,7 @@
             "get": {
                 "operationId": "getOrganizationByOrgSlugKbCollections",
                 "summary": "List Knowledge Base Collections",
-                "description": "The organization's public knowledge base collections that have at least one published, public article, in the order the organization set. Cached for up to 60 seconds.",
+                "description": "The organization's public knowledge base collections that have at least one published, public article, in the order the organization set. Cached for up to 60 seconds, then may be served stale for up to 5 minutes while it refreshes.",
                 "parameters": [
                     {
                         "name": "org_slug",
@@ -4494,7 +4494,7 @@
             "get": {
                 "operationId": "getOrganizationByOrgSlugKbTags",
                 "summary": "List Knowledge Base Tags",
-                "description": "Public tags used by at least one published, public article, by name, with how many articles have each. Cached for up to 60 seconds.",
+                "description": "Public tags used by at least one published, public article, by name, with how many articles have each. Cached for up to 60 seconds, then may be served stale for up to 5 minutes while it refreshes.",
                 "parameters": [
                     {
                         "name": "org_slug",
@@ -4621,7 +4621,7 @@
             "get": {
                 "operationId": "getOrganizationByOrgSlugKbArticles",
                 "summary": "List Knowledge Base Articles",
-                "description": "Published, public articles without their content, in the order the public knowledge base shows them (by collection, then article). Like the tasks list, `pagination` sits next to `data`. Cached for up to 60 seconds.",
+                "description": "Published, public articles without their content, in the order the public knowledge base shows them (by collection, then article). Like the tasks list, `pagination` sits next to `data`. Cached for up to 60 seconds, then may be served stale for up to 5 minutes while it refreshes.",
                 "parameters": [
                     {
                         "name": "org_slug",
@@ -4678,7 +4678,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Success",
+                        "description": "Paginated list",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -4786,11 +4786,39 @@
                                                     "url"
                                                 ]
                                             }
+                                        },
+                                        "pagination": {
+                                            "type": "object",
+                                            "properties": {
+                                                "limit": {
+                                                    "type": "number"
+                                                },
+                                                "page": {
+                                                    "type": "number"
+                                                },
+                                                "totalPages": {
+                                                    "type": "number"
+                                                },
+                                                "totalItems": {
+                                                    "type": "number"
+                                                },
+                                                "hasMore": {
+                                                    "type": "boolean"
+                                                }
+                                            },
+                                            "required": [
+                                                "limit",
+                                                "page",
+                                                "totalPages",
+                                                "totalItems",
+                                                "hasMore"
+                                            ]
                                         }
                                     },
                                     "required": [
                                         "success",
-                                        "data"
+                                        "data",
+                                        "pagination"
                                     ]
                                 }
                             }
@@ -4881,7 +4909,7 @@
             "get": {
                 "operationId": "getOrganizationByOrgSlugKbSearch",
                 "summary": "Search Knowledge Base",
-                "description": "Searches the titles, published text and public tags of public articles, best match first. A query under 2 characters returns no results. Cached for up to 60 seconds.",
+                "description": "Searches the titles, published text and public tags of public articles, best match first. A query under 2 characters returns no results. Cached for up to 60 seconds, then may be served stale for up to 5 minutes while it refreshes.",
                 "parameters": [
                     {
                         "name": "org_slug",
@@ -5098,7 +5126,7 @@
             "get": {
                 "operationId": "getOrganizationByOrgSlugKbArticlesByArticleSlug",
                 "summary": "Get Knowledge Base Article",
-                "description": "A published, public article with its content as ProseKit JSON, HTML and Markdown. An old slug (from before the article was renamed) returns the article too; compare the returned `slug` with the one requested to update links. Cached for up to 60 seconds.",
+                "description": "A published, public article with its content as ProseKit JSON, HTML and Markdown. An old slug (from before the article was renamed) returns the article too; compare the returned `slug` with the one requested to update links. Cached for up to 60 seconds, then may be served stale for up to 5 minutes while it refreshes.",
                 "parameters": [
                     {
                         "name": "org_slug",
@@ -5231,7 +5259,7 @@
                                                 },
                                                 "contentMarkdown": {
                                                     "type": "string",
-                                                    "description": "Published content rendered as Markdown"
+                                                    "description": "Published content rendered as Markdown. Text is kept as written, so sanitize the result if your Markdown renderer allows raw HTML"
                                                 }
                                             },
                                             "required": [
