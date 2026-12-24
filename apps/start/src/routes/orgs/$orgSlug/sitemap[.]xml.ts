@@ -1,4 +1,4 @@
-import { db, getOrganizationPublic, getReleases } from "@repo/database";
+import { db, getOrganizationPublic, getReleases, isPublicKbEnabled } from "@repo/database";
 import { getEditionCapabilities } from "@repo/edition";
 import { createFileRoute } from "@tanstack/react-router";
 import { buildSitemapXml, type SitemapEntry } from "@/lib/portal/sitemap";
@@ -37,7 +37,7 @@ export const Route = createFileRoute("/orgs/$orgSlug/sitemap.xml")({
 						limit: MAX_POSTS,
 					}),
 					getReleases(org.id),
-					org.settings.publicKnowledgeBase ? loadPublicKb(org.id) : null,
+					isPublicKbEnabled(org.settings) ? loadPublicKb(org.id) : null,
 				]);
 
 				const entries: SitemapEntry[] = [

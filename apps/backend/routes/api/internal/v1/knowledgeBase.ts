@@ -6,19 +6,25 @@ import {
 	db,
 	deleteKbArticle,
 	deleteKbArticleFeedback,
+	deleteKbArticleFeedbackByReader,
 	deleteKbCollection,
 	deleteKbTag,
 	discardBlankKbArticle,
 	discardKbArticleDraft,
+	getBlockedUserIds,
 	getKbAdminArticle,
 	getKbAdminArticles,
 	getKbArticleDraft,
+	getKbArticleFeedbackByReader,
 	getKbArticleVersion,
 	getKbCollection,
 	getKbUsage,
+	getPublicKbArticleById,
 	isKbSlugTaken,
 	isKbTagNameTaken,
 	isOrganizationMember,
+	isPublicKbEnabled,
+	type KbFeedbackReader,
 	listKbArticleChanges,
 	listKbArticleFeedback,
 	listKbArticlesForAdmin,
@@ -40,15 +46,17 @@ import {
 	updateKbArticle,
 	updateKbCollection,
 	updateKbTag,
+	upsertKbArticleFeedback,
 } from "@repo/database";
 import { checkKnowledgeBaseWrite, type KbWriteAction } from "@repo/edition";
-import { generateSlug } from "@repo/util";
+import { generateSlug, KB_FEEDBACK_MAX_LENGTH } from "@repo/util";
 import { and, eq } from "drizzle-orm";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import type { AppEnv } from "@/index";
 import { findClientBysseId, sseBroadcastPublic, sseBroadcastToRoom } from "@/routes/events";
 import type { ServerEventBaseMessage } from "@/routes/events/types";
-import { traceOrgPermissionCheck } from "@/util";
+import { getAnonHash, getClientIP, traceOrgPermissionCheck } from "@/util";
+import { checkFixedWindowRateLimit } from "../../../../lib/rateLimit";
 
 /*
  * Knowledge base admin routes (SAY-120): collections and article metadata. Drafts, publishing and versions come
@@ -69,6 +77,8 @@ import { traceOrgPermissionCheck } from "@/util";
  *  - drafts (read: any member; save, discard: knowledgeBase.editDrafts)
  *  - publish, unpublish: knowledgeBase.publishDrafts; restoring a version into the draft: knowledgeBase.editDrafts
  *  - history and feedback (read: any member); removing feedback: moderation.manageVotes
+ *  - reader votes (`/public/...`): anyone, signed in or not, on public articles of orgs with a public knowledge base;
+ *    blocked users refused; rate limited per reader
  */
 
 export const apiRouteAdminKnowledgeBase = new Hono<AppEnv>();
@@ -1045,4 +1055,110 @@ apiRouteAdminKnowledgeBase.delete("/feedback/delete", async (c) => {
 	broadcast(orgId, sseClientId, "UPDATE_KB_FEEDBACK", { articleId });
 	await broadcastArticles(orgId, [articleId], sseClientId);
 	return c.json({ success: true });
+});
+
+// ─── Reader votes (SAY-128, public) ──────────────────────────────────────────
+
+/** Votes and messages a reader can send per organization per minute. */
+const READER_VOTE_RATE_LIMIT = 20;
+
+/**
+ * Who is voting, identified like task votes: the user id when signed in, otherwise a hash of IP and user agent (no IP
+ * is stored).
+ */
+function getReader(c: Context<AppEnv>): KbFeedbackReader {
+	const userId = c.get("session")?.userId ?? null;
+	if (userId) return { userId, anonHash: null };
+	const ip = getClientIP(c.req.raw);
+	return { userId: null, anonHash: getAnonHash(ip, c.req.header("user-agent") ?? "unknown") };
+}
+
+/** The article, when the organization serves its knowledge base publicly and the article is public. */
+async function findPublicArticle(orgId: string, articleId: string) {
+	if (!orgId || !articleId) return null;
+	const org = await db.query.organization.findFirst({
+		where: eq(schema.organization.id, orgId),
+		columns: { settings: true },
+	});
+	if (!isPublicKbEnabled(org?.settings)) return null;
+	return getPublicKbArticleById(orgId, articleId);
+}
+
+/** The reader's own vote and message on a public article (null when they haven't voted). Works signed out. */
+apiRouteAdminKnowledgeBase.get("/public/article/:articleId/vote", async (c) => {
+	const orgId = c.req.query("org_id") ?? "";
+	const articleId = c.req.param("articleId");
+	if (!(await findPublicArticle(orgId, articleId))) {
+		return c.json({ success: false, error: "Article not found" }, 404);
+	}
+	return c.json({ success: true, data: await getKbArticleFeedbackByReader(articleId, getReader(c)) });
+});
+
+/**
+ * Votes on a public article, with an optional message. `direction: null` removes the reader's vote. Voting again
+ * replaces the earlier vote and message. Works signed out; blocked users can't vote.
+ */
+apiRouteAdminKnowledgeBase.post("/public/article/:articleId/vote", async (c) => {
+	const articleId = c.req.param("articleId");
+	const body = (await c.req.json().catch(() => null)) as {
+		org_id?: unknown;
+		direction?: unknown;
+		message?: unknown;
+	} | null;
+	const orgId = typeof body?.org_id === "string" ? body.org_id : "";
+	const direction = body?.direction;
+	const message = typeof body?.message === "string" ? body.message.trim() : "";
+
+	if (direction !== "up" && direction !== "down" && direction !== null) {
+		return c.json({ success: false, error: "direction must be up, down or null" }, 400);
+	}
+	if (message.length > KB_FEEDBACK_MAX_LENGTH) {
+		return c.json({ success: false, error: `Feedback can be at most ${KB_FEEDBACK_MAX_LENGTH} characters.` }, 400);
+	}
+	if (!(await findPublicArticle(orgId, articleId))) {
+		return c.json({ success: false, error: "Article not found" }, 404);
+	}
+
+	const reader = getReader(c);
+	if (reader.userId && (await getBlockedUserIds(orgId)).includes(reader.userId)) {
+		return c.json({ success: false, error: "You do not have permission to perform this action." }, 403);
+	}
+	const limit = await checkFixedWindowRateLimit(
+		`kb:vote:${orgId}:${reader.userId ?? reader.anonHash}`,
+		READER_VOTE_RATE_LIMIT
+	);
+	if (!limit.allowed) {
+		c.header("Retry-After", String(limit.retryAfterSeconds ?? 60));
+		return c.json({ success: false, error: "Too many votes. Try again in a minute." }, 429);
+	}
+
+	try {
+		let data: { direction: "up" | "down"; message: string | null } | null = null;
+		if (direction === null) {
+			await deleteKbArticleFeedbackByReader(articleId, reader);
+		} else {
+			const row = await upsertKbArticleFeedback({
+				organizationId: orgId,
+				articleId,
+				direction,
+				message: message || null,
+				...reader,
+			});
+			if (!row) throw new Error("Vote upsert returned no row");
+			data = { direction: row.direction, message: row.message };
+		}
+
+		broadcast(orgId, undefined, "UPDATE_KB_FEEDBACK", { articleId });
+		await broadcastArticles(orgId, [articleId]);
+		return c.json({ success: true, data });
+	} catch (err) {
+		await c.get("recordWideError")({
+			name: "kb.feedback.vote.failed",
+			error: err,
+			code: "KB_FEEDBACK_VOTE_FAILED",
+			message: "Failed to save an article vote",
+			contextData: { orgId, articleId },
+		});
+		return c.json({ success: false, error: "Failed to save your vote" }, 500);
+	}
 });

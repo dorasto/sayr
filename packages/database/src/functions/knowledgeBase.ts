@@ -370,6 +370,27 @@ export async function getPublicKbArticleBySlug(orgId: string, slug: string) {
 	return row ? { ...row.article, collection: row.collection } : null;
 }
 
+/** A publicly visible article by id (same rules as `getPublicKbArticleBySlug`), or null. */
+export async function getPublicKbArticleById(orgId: string, articleId: string) {
+	const [row] = await db
+		.select({ id: schema.kbArticle.id })
+		.from(schema.kbArticle)
+		.innerJoin(schema.kbCollection, eq(schema.kbCollection.id, schema.kbArticle.collectionId))
+		.where(
+			and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId), kbArticlePublicWhere())
+		)
+		.limit(1);
+	return row ?? null;
+}
+
+/**
+ * Whether an organization serves its knowledge base publicly: the public page and the public knowledge base are both
+ * on. The one definition for the public pages, the sitemap and the reader vote routes.
+ */
+export function isPublicKbEnabled(settings: schema.OrganizationSettings | null | undefined): boolean {
+	return !!settings?.enablePublicPage && !!settings.publicKnowledgeBase;
+}
+
 /** Whether the organization has any publicly visible article; the public page hides the knowledge base otherwise. */
 export async function hasPublicKbArticles(orgId: string): Promise<boolean> {
 	const [row] = await db
@@ -1122,6 +1143,41 @@ export async function upsertKbArticleFeedback(input: {
 		})
 		.returning();
 	return row;
+}
+
+/** How a reader is identified: their user id when signed in, otherwise the anonymous hash (as for task votes). */
+export interface KbFeedbackReader {
+	userId: string | null;
+	anonHash: string | null;
+}
+
+function readerWhere(articleId: string, reader: KbFeedbackReader) {
+	return and(
+		eq(schema.kbArticleFeedback.articleId, articleId),
+		reader.userId
+			? eq(schema.kbArticleFeedback.userId, reader.userId)
+			: eq(schema.kbArticleFeedback.anonHash, reader.anonHash ?? "")
+	);
+}
+
+/** The reader's own vote and message on an article, or null. */
+export async function getKbArticleFeedbackByReader(articleId: string, reader: KbFeedbackReader) {
+	if (!reader.userId && !reader.anonHash) return null;
+	const row = await db.query.kbArticleFeedback.findFirst({
+		where: readerWhere(articleId, reader),
+		columns: { direction: true, message: true },
+	});
+	return row ?? null;
+}
+
+/** Removes the reader's own vote and message. Returns whether there was one. */
+export async function deleteKbArticleFeedbackByReader(articleId: string, reader: KbFeedbackReader) {
+	if (!reader.userId && !reader.anonHash) return false;
+	const rows = await db
+		.delete(schema.kbArticleFeedback)
+		.where(readerWhere(articleId, reader))
+		.returning({ id: schema.kbArticleFeedback.id });
+	return rows.length > 0;
 }
 
 /** Members only: never expose feedback publicly. Never returns the anonymous hash. */

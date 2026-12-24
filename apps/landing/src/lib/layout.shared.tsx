@@ -3,6 +3,7 @@ import { IconApi, IconBook2, IconCode, IconHelpCircle } from "@tabler/icons-reac
 import type * as PageTree from "fumadocs-core/page-tree";
 import { flattenTree } from "fumadocs-core/page-tree";
 import type { BaseLayoutProps, LayoutTab } from "fumadocs-ui/layouts/shared";
+import { DocsThemeSwitch } from "@/components/layout/docs-theme-switch";
 
 /**
  * Shared layout options between the docs layout and any other places that
@@ -24,6 +25,7 @@ export function baseOptions(): BaseLayoutProps {
 			transparentMode: "top",
 		},
 		githubUrl: "https://github.com/dorasto/sayr",
+		slots: { themeSwitch: DocsThemeSwitch },
 	};
 }
 

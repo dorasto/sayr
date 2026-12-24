@@ -1,4 +1,10 @@
-import { getOrganizationPublic, listKbArticles, listKbCollections, listPublicKbArticleTags } from "@repo/database";
+import {
+	getOrganizationPublic,
+	isPublicKbEnabled,
+	listKbArticles,
+	listKbCollections,
+	listPublicKbArticleTags,
+} from "@repo/database";
 import { buildExcerpt } from "@/lib/portal/excerpt";
 
 /*
@@ -41,7 +47,7 @@ export interface PublicKbOrg {
 /** The organization, when its public page and public knowledge base are both on. */
 export async function getPublicKbOrg(slug: string) {
 	const org = await getOrganizationPublic(slug);
-	if (!org?.settings?.enablePublicPage || !org.settings.publicKnowledgeBase) return null;
+	if (!org || !isPublicKbEnabled(org.settings)) return null;
 	return org;
 }
 
