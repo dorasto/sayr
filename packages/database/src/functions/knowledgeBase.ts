@@ -368,6 +368,39 @@ export async function getPublicKbArticleBySlug(orgId: string, slug: string) {
 	return row ? { ...row.article, collection: row.collection } : null;
 }
 
+/** Whether the organization has any publicly visible article; the public page hides the knowledge base otherwise. */
+export async function hasPublicKbArticles(orgId: string): Promise<boolean> {
+	const [row] = await db
+		.select({ id: schema.kbArticle.id })
+		.from(schema.kbArticle)
+		.innerJoin(schema.kbCollection, eq(schema.kbCollection.id, schema.kbArticle.collectionId))
+		.where(and(eq(schema.kbArticle.organizationId, orgId), kbArticlePublicWhere()))
+		.limit(1);
+	return !!row;
+}
+
+/** The public tags on the given articles, one row per article and tag. Private tags are never returned. */
+export async function listPublicKbArticleTags(orgId: string, articleIds: string[]) {
+	if (articleIds.length === 0) return [];
+	return db
+		.select({
+			articleId: schema.kbArticleTag.articleId,
+			id: schema.kbTag.id,
+			name: schema.kbTag.name,
+			color: schema.kbTag.color,
+		})
+		.from(schema.kbArticleTag)
+		.innerJoin(schema.kbTag, eq(schema.kbTag.id, schema.kbArticleTag.tagId))
+		.where(
+			and(
+				eq(schema.kbArticleTag.organizationId, orgId),
+				inArray(schema.kbArticleTag.articleId, articleIds),
+				eq(schema.kbTag.visible, "public")
+			)
+		)
+		.orderBy(asc(schema.kbTag.name));
+}
+
 export async function createKbArticle(input: {
 	/** Set when the caller needs the id up front (e.g. a blank article whose slug is its id). */
 	id?: string;

@@ -14,6 +14,8 @@ interface ContextType {
 	categories: schema.categoryType[];
 	setCategories: (newValue: ContextType["categories"]) => void;
 	issueTemplates: schema.issueTemplateWithRelations[];
+	/** The public knowledge base is on and has at least one public article (SAY-126). */
+	hasKnowledgeBase: boolean;
 }
 
 const RootContext = createContext<ContextType | undefined>(undefined);
@@ -24,12 +26,14 @@ export function PublicOrganizationProvider({
 	labels,
 	categories,
 	issueTemplates,
+	hasKnowledgeBase,
 }: {
 	children: ReactNode;
 	organization: ContextType["organization"];
 	labels: ContextType["labels"];
 	categories: ContextType["categories"];
 	issueTemplates: ContextType["issueTemplates"];
+	hasKnowledgeBase: boolean;
 }) {
 	const { value: NewOrganization, setValue: setOrganization } = useStateManagement("organization", organization);
 	const { value: NewTasks, setValue: setTasks } = useStateManagement<schema.TaskWithLabels[]>("tasks", []);
@@ -56,6 +60,7 @@ export function PublicOrganizationProvider({
 				categories: NewCategories,
 				setCategories,
 				issueTemplates,
+				hasKnowledgeBase,
 			}}
 		>
 			{children}

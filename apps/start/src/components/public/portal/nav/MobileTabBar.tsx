@@ -1,15 +1,17 @@
 import { cn } from "@repo/ui/lib/utils";
-import { IconMessage, IconRocket } from "@tabler/icons-react";
+import { IconBook, IconMessage, IconRocket } from "@tabler/icons-react";
 import { Link, useRouterState } from "@tanstack/react-router";
+import { usePublicOrganizationLayout } from "@/contexts/publicContextOrg";
 import { getOrgSlugFromPath, getPortalSection, hidesMobileTabBar, type PortalSection } from "@/lib/portal/nav";
 
 /**
- * Phone-only (< 768px) bottom tab bar: Feedback (with the roadmap as one of its layouts), and Changelog (the viewer's activity is in the account dialog, from the avatar). It is a flex
+ * Phone-only (< 768px) bottom tab bar: Feedback (with the roadmap as one of its layouts), Changelog and the knowledge base when it has public articles (the viewer's activity is in the account dialog, from the avatar). It is a flex
  * sibling below the scrolling page, so nothing hides behind it, and it pads for the home-indicator safe area. It steps
  * aside on pages that bring their own bottom action bar (a post, the new post form).
  */
 export function MobileTabBar() {
 	const pathname = useRouterState({ select: (state) => state.location.pathname });
+	const { hasKnowledgeBase } = usePublicOrganizationLayout();
 	const orgSlug = getOrgSlugFromPath(pathname);
 	if (!orgSlug || hidesMobileTabBar(pathname, orgSlug)) return null;
 
@@ -40,6 +42,17 @@ export function MobileTabBar() {
 				<IconRocket aria-hidden className="size-[22px]" stroke={1.9} />
 				Changelog
 			</Link>
+			{hasKnowledgeBase && (
+				<Link
+					to="/orgs/$orgSlug/kb"
+					params={params}
+					aria-current={current("knowledge-base")}
+					className={tabClass("knowledge-base")}
+				>
+					<IconBook aria-hidden className="size-[22px]" stroke={1.9} />
+					Knowledge base
+				</Link>
+			)}
 		</nav>
 	);
 }

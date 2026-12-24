@@ -446,6 +446,14 @@ function ArticleDetailsPanel({ articleId }: { articleId: string }) {
 	// Once published, the slug and collection change what readers see straight away, so they need publish permission
 	// (the server checks this too).
 	const canEditLiveDetails = editable && (!article.publishedAt || access.canPublish);
+	// Readers can open it: the article is live and the org shows its knowledge base publicly.
+	const publicUrl =
+		collection &&
+		isArticleLive(article) &&
+		organization.settings?.enablePublicPage &&
+		organization.settings.publicKnowledgeBase
+			? `https://${organization.slug}.${import.meta.env.VITE_ROOT_DOMAIN}/kb/${collection.slug}/${article.slug}`
+			: null;
 	const privateBlocked = !access.check({
 		type: "editArticle",
 		visibility: article.visible,
@@ -544,6 +552,20 @@ function ArticleDetailsPanel({ articleId }: { articleId: string }) {
 						: undefined
 				}
 			/>
+
+			{publicUrl && (
+				// Same markup as the release panel's "Public page" button.
+				<a href={publicUrl} className="w-fit">
+					<Button
+						variant="primary"
+						size="sm"
+						className="w-fit text-xs h-7 border border-transparent hover:border-border bg-accent text-accent-foreground hover:bg-secondary rounded-xl px-2"
+					>
+						<IconLink className="h-3.5 w-3.5" />
+						Public page
+					</Button>
+				</a>
+			)}
 
 			<div className="flex flex-col gap-2 border-t pt-2">
 				<MetaRow date={article.createdAt}>

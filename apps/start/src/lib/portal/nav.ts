@@ -1,4 +1,4 @@
-export type PortalSection = "feedback" | "roadmap" | "changelog" | "activity";
+export type PortalSection = "feedback" | "roadmap" | "changelog" | "activity" | "knowledge-base";
 
 /** The `$orgSlug` route param read off a public portal path (`/orgs/acme/roadmap` -> `acme`), or `""` outside one. */
 export function getOrgSlugFromPath(pathname: string): string {
@@ -17,7 +17,7 @@ function isWithin(pathname: string, base: string): boolean {
 
 /**
  * Which top-level section of the public portal a path belongs to. Feedback owns the board, post pages
- * (`/orgs/x/123`) and the new post form: anything that is not Roadmap, Changelog or Activity.
+ * (`/orgs/x/123`) and the new post form: anything that is not Roadmap, Changelog, Activity or the knowledge base.
  */
 export function getPortalSection(pathname: string, orgSlug: string): PortalSection {
 	const path = trimTrailingSlash(pathname);
@@ -25,6 +25,7 @@ export function getPortalSection(pathname: string, orgSlug: string): PortalSecti
 	if (isWithin(path, `${base}/roadmap`)) return "roadmap";
 	if (isWithin(path, `${base}/releases`)) return "changelog";
 	if (isWithin(path, `${base}/activity`)) return "activity";
+	if (isWithin(path, `${base}/kb`)) return "knowledge-base";
 	return "feedback";
 }
 
