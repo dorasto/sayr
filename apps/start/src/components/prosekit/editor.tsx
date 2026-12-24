@@ -2,6 +2,7 @@ import "prosekit/basic/style.css";
 import "prosekit/basic/typography.css";
 
 import type { schema } from "@repo/database";
+import { normalizeDocJSON } from "@repo/util";
 import { useQuery } from "@tanstack/react-query";
 import { createEditor, type NodeJSON } from "prosekit/core";
 import type { Uploader } from "prosekit/extensions/file";
@@ -13,7 +14,6 @@ import { resolveUsersByIds } from "@/lib/fetches/mention";
 import { cn } from "@/lib/utils";
 import { EditorModeContext } from "./editor-mode-context";
 import { defineExtension } from "./extensions/index";
-import { normalizeDocJSON } from "./sanitize-doc";
 import BlockHandle from "./ui/block-handle";
 import CategoryMenu from "./ui/category-menu";
 import CodeBlockView from "./ui/code-block-view";

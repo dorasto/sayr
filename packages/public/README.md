@@ -295,6 +295,92 @@ interface Release {
 
 ---
 
+## Knowledge Base
+
+An organization's public help center: published, public articles in public
+collections, and public tags. Drafts, reader feedback, private articles and
+private tags are never included. Only available when the organization has turned
+its public knowledge base on; otherwise every call fails with
+`"Knowledge base not available"`. Responses may be cached for up to a minute and
+are rate limited per IP address (120 requests a minute).
+
+### Collections and Tags
+
+```ts
+const collections = await Sayr.org.kb.collections("acme");
+// [{ id, name, slug, description, articleCount, url }], in the organization's order
+
+const tags = await Sayr.org.kb.tags("acme");
+// [{ id, name, color, articleCount }], public tags in use, by name
+```
+
+### List Articles (Paginated)
+
+```ts
+const res = await Sayr.org.kb.articles("acme", { collection: "getting-started", limit: 50 });
+
+if (!res.success) return;
+
+for (const article of res.data.items) {
+  console.log(article.title, article.excerpt, article.collection.name);
+  console.log(article.tags.map((tag) => tag.name));
+  console.log(article.url); // https://acme.sayr.io/kb/<collection>/<article>
+}
+```
+
+| Option       | Type     | Default | Description                              |
+| ------------ | -------- | ------- | ---------------------------------------- |
+| `collection` | `string` | —       | Only articles in this collection (slug)  |
+| `tag`        | `string` | —       | Only articles with this tag (ID)         |
+| `limit`      | `number` | `20`    | Articles per page (max 50)               |
+| `page`       | `number` | `1`     | Page number                              |
+
+### Fetch an Article
+
+```ts
+const res = await Sayr.org.kb.article("acme", "reset-password");
+
+if (!res.success) return;
+
+const article = res.data;
+// An old slug (from before the article was renamed) returns the article too.
+if (article.slug !== "reset-password") {
+  // update your link / redirect to article.slug
+}
+console.log(article.contentHtml); // unsafe links and media removed; also `contentMarkdown` and `content` (editor JSON)
+```
+
+### Search
+
+```ts
+const res = await Sayr.org.kb.search("acme", "reset password", { limit: 5 });
+// [{ id, title, slug, collection, snippet, url }], best match first; [] for under 2 characters
+```
+
+### Knowledge Base Types
+
+```ts
+interface KbArticleSummary {
+  id: string;
+  title: string;
+  slug: string; // unique in the organization
+  excerpt: string; // plain text, ~160 characters
+  collection: { id: string; name: string; slug: string };
+  tags: KbTag[]; // public tags only
+  version: number; // published version
+  publishedAt: string | null;
+  url: string;
+}
+
+interface KbArticle extends KbArticleSummary {
+  content: unknown | null; // editor JSON
+  contentHtml: string;
+  contentMarkdown: string;
+}
+```
+
+---
+
 ## Authenticated User (`/me`)
 
 The `/me` namespace acts as the authenticated user: read your profile and
@@ -452,6 +538,18 @@ Alias for `Sayr.v1.org`.
 
 ---
 
+### Knowledge Base
+
+| Method                                   | Description                                         |
+| ---------------------------------------- | --------------------------------------------------- |
+| `kb.collections(slug)`                   | Public collections that have public articles        |
+| `kb.tags(slug)`                          | Public tags in use                                  |
+| `kb.articles(slug, opts?)`               | List public articles (paginated, filterable)        |
+| `kb.article(slug, articleSlug)`          | Fetch an article with its content (old slugs work)  |
+| `kb.search(slug, query, opts?)`          | Search public articles                              |
+
+---
+
 ### Comments
 
 | Method                                | Description              |
@@ -514,6 +612,8 @@ Sayr.EVENTS.UPDATE_TASK;
 Sayr.EVENTS.UPDATE_TASK_COMMENTS;
 Sayr.EVENTS.UPDATE_RELEASES;
 Sayr.EVENTS.DELETE_RELEASE;
+Sayr.EVENTS.UPDATE_KB_PUBLIC_ARTICLE; // data.articleId
+Sayr.EVENTS.UPDATE_KB_PUBLIC_INDEX; // collections, tags or order changed
 Sayr.EVENTS.ERROR;
 ```
 
@@ -534,6 +634,11 @@ import type {
   ReleaseDetail,
   ReleaseTask,
   ReleaseStatus,
+  KbCollection,
+  KbArticle,
+  KbArticleSummary,
+  KbSearchHit,
+  KbTag,
 } from "@sayrio/public";
 ```
 
@@ -551,6 +656,11 @@ import {
   useComments,
   useReleases,
   useRelease,
+  useKbCollections,
+  useKbTags,
+  useKbArticles,
+  useKbArticle,
+  useKbSearch,
 } from "@sayrio/public/react";
 ```
 
@@ -559,6 +669,16 @@ See **`@sayrio/public/react` README** for full hook documentation.
 ---
 
 ## Changelog
+
+### 1.3.0
+
+- Knowledge base: `Sayr.org.kb.collections`, `tags`, `articles`, `article` and
+  `search`, with the `KbCollection`, `KbTag`, `KbArticleSummary`, `KbArticle` and
+  `KbSearchHit` types. `kb.article` resolves an article's old slugs.
+- SSE: `UPDATE_KB_PUBLIC_ARTICLE` and `UPDATE_KB_PUBLIC_INDEX` event constants.
+- `RequestOptions.cache` sets the `fetch` cache mode (e.g. `"no-cache"`).
+- React: `useKbCollections`, `useKbTags`, `useKbArticles`, `useKbArticle` and
+  `useKbSearch` hooks.
 
 ### 1.1.0
 

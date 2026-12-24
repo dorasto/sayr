@@ -2,6 +2,7 @@
   "pages": [
     "organization",
     "user",
-    "tasks"
+    "tasks",
+    "knowledge-base"
   ]
 }

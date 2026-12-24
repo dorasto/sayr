@@ -237,6 +237,44 @@ function ReleaseNotes({ slug, releaseSlug }) {
 
 ---
 
+### Knowledge base hooks
+
+`useKbCollections(slug, eventsUrl?)`, `useKbTags(slug, eventsUrl?)`,
+`useKbArticles(slug, params?, eventsUrl?)`, `useKbArticle(slug, articleSlug, eventsUrl?)`
+and `useKbSearch(slug, query, params?)` wrap `Sayr.org.kb`. With an `eventsUrl`
+they refetch, skipping cached responses, when the public knowledge base changes
+(`UPDATE_KB_PUBLIC_ARTICLE`, `UPDATE_KB_PUBLIC_INDEX`). `useKbSearch` runs as the
+query changes, so debounce the query yourself.
+
+```tsx
+import { useKbArticle, useKbArticles } from "@sayrio/public/react";
+
+function HelpCenter({ slug, eventsUrl }) {
+  const { articles } = useKbArticles(slug, { limit: 50 }, eventsUrl);
+  return (
+    <ul>
+      {articles.map((article) => (
+        <li key={article.id}>
+          <a href={`/help/${article.slug}`}>{article.title}</a> {article.excerpt}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function HelpArticle({ slug, articleSlug, eventsUrl }) {
+  const { article, loading, error } = useKbArticle(slug, articleSlug, eventsUrl);
+  if (loading && !article) return <span>Loading…</span>;
+  if (error || !article) return <span>Not found</span>;
+  return <article dangerouslySetInnerHTML={{ __html: article.contentHtml }} />;
+}
+```
+
+Each returns its data (`collections`, `tags`, `articles` + `pagination`,
+`article`, or `results`) with `loading`, `error` and `refetch`.
+
+---
+
 ## Real‑Time Updates (SSE)
 
 When an `eventsUrl` is provided:

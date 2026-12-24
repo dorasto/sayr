@@ -112,14 +112,13 @@ All mount `BoardProvider` with `capabilities={READ_ONLY_CAPABILITIES}` (so `Fiel
 
 ## Pure logic (`lib/portal/`)
 
-Derivation logic goes here, not in components. Each module has a `*.test.ts` beside it. **Imports inside `lib/portal` are relative (`./time`) and there are no `@/` imports at all** (a relative type-only import of a board type, as `roadmap-columns.ts` does, is fine): `apps/start/vitest.config.ts` has no `@/` alias and no jsdom, so tests only run on pure modules. Run with `pnpm -F start test`.
+Derivation logic goes here, not in components. (`buildExcerpt`, `sanitizeDocJSON` and `isSafeLinkHref` moved to `@repo/util` for SAY-129, so the public API's excerpts and HTML match the portal's.) Each module has a `*.test.ts` beside it. **Imports inside `lib/portal` are relative (`./time`) and there are no `@/` imports at all** (a relative type-only import of a board type, as `roadmap-columns.ts` does, is fine): `apps/start/vitest.config.ts` has no `@/` alias and no jsdom, so tests only run on pure modules. Run with `pnpm -F start test`.
 
 | Module | What it does |
 |---|---|
 | `status.ts` | Relabel (`backlog`→Open, `todo`→Planned, `in-progress`→In Progress (same casing as the admin UI), `done`→Done, `canceled`→Won't do), `getStepperIndex`, `isVotingClosed` (canceled only), `isShipped` (done + release `released`), `getReleaseDate` |
 | `board-filters.ts` | Tabs (`active`/`done`/`all`), `matchesTab`, `filterBoardTasks`, `countByTab`, `sortBoardTasks` (incl. client-side "updated") |
 | `board-row.ts` | Row date/name formatting, `pickLatestRelease`, `parseCsvParam` |
-| `excerpt.ts` | `buildExcerpt`: wraps `extractTaskText` after skipping headings/code/images and issue-template prompt lines |
 | `duplicates.ts` | Duplicate-title scorer (stoplist, min length, limit 3) |
 | `related.ts` | `findRelatedPosts` (category/label overlap) |
 | `latest-update.ts` | `getLatestUpdate`: newest top-level public comment by a team member, shown as the "Latest update" card above the post description (it is also still in the conversation) |

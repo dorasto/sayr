@@ -6,11 +6,11 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from "@repo/ui/componen
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@repo/ui/components/input-group";
 import { Separator } from "@repo/ui/components/separator";
 import { normalizeUrl } from "@repo/ui/lib/utils";
+import { isSafeLinkHref } from "@repo/util";
 import { IconCheck, IconExternalLink, IconPencil, IconTrash } from "@tabler/icons-react";
 import { TextSelection } from "prosekit/pm/state";
 import type { ReactMarkViewProps } from "prosekit/react";
 import { useState } from "react";
-import { isSafeLinkHref } from "@/lib/portal/link-safety";
 
 type Mode = "view" | "edit";
 

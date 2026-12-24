@@ -4,6 +4,7 @@ import comments from "./comments";
 import labels from "./labels";
 import categories from "./categories";
 import release from "./release";
+import kb from "./kb";
 
 /**
  * Public Sayr Organization API — Version 1.
@@ -16,7 +17,9 @@ const OrgAPI = {
     comments,
     labels,
     categories,
-    release
+    release,
+    /** @since v1.3.0 */
+    kb,
 };
 
 export default OrgAPI;
