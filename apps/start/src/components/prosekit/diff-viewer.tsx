@@ -2,6 +2,7 @@ import "prosekit/basic/style.css";
 import "prosekit/basic/typography.css";
 import "prosekit/extensions/commit/style.css";
 
+import { sanitizeDocJSON } from "@repo/util";
 import { createEditor, type NodeJSON, union } from "prosekit/core";
 import { type Commit, defineCommitViewer } from "prosekit/extensions/commit";
 import { defineReadonly } from "prosekit/extensions/readonly";
@@ -9,7 +10,6 @@ import { ReplaceStep } from "prosekit/pm/transform";
 import { ProseKit } from "prosekit/react";
 import { useMemo } from "react";
 import { defineExtension } from "./extensions/index";
-import { sanitizeDocJSON } from "./sanitize-doc";
 
 interface DiffViewerProps {
 	parentDoc: NodeJSON;

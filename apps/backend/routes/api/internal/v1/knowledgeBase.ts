@@ -35,6 +35,7 @@ import {
 	listKbCollections,
 	listKbTagArticleIds,
 	listKbTags,
+	listLiveKbArticleIds,
 	nextKbPosition,
 	publishKbArticle,
 	reorderKbArticles,
@@ -133,6 +134,26 @@ async function removeUnusedKbFiles(c: Context<AppEnv>, orgId: string, userId: st
 			contextData: { orgId, count: urls.length },
 		});
 	}
+}
+
+// ─── Public channel (SAY-123, SAY-129) ───────────────────────────────────────
+// Readers (public pages, SDK sites) only hear about changes they can see: each write checks which affected articles
+// are live (`listLiveKbArticleIds`) before and after, and broadcasts only if any were or are. Events carry ids only;
+// readers refetch through the public API, which applies its own visibility rules.
+
+/** Whether readers can see the article: published, public, in a public collection. */
+async function isLiveKbArticle(orgId: string, articleId: string) {
+	return (await listLiveKbArticleIds(orgId, { articleIds: [articleId] })).length > 0;
+}
+
+/** An article readers can see (or could, before this change) was published, edited, hidden, retagged or deleted. */
+function broadcastPublicArticle(orgId: string, articleId: string) {
+	sseBroadcastPublic(orgId, { type: "UPDATE_KB_PUBLIC_ARTICLE", data: { articleId } });
+}
+
+/** The public lists changed: a public collection or tag, or the order of public articles or collections. */
+function broadcastPublicIndex(orgId: string) {
+	sseBroadcastPublic(orgId, { type: "UPDATE_KB_PUBLIC_INDEX", data: {} });
 }
 
 async function broadcastCollections(orgId: string, sseClientId?: string) {
@@ -334,8 +355,12 @@ apiRouteAdminKnowledgeBase.patch("/collection/update", async (c) => {
 	if (blocked) return c.json({ success: false, ...blocked }, 403);
 
 	try {
+		const liveBefore = await listLiveKbArticleIds(orgId, { collectionId });
 		const collection = await updateKbCollection(orgId, collectionId, patch);
 		await broadcastCollections(orgId, sseClientId);
+		if (liveBefore.length || (await listLiveKbArticleIds(orgId, { collectionId })).length) {
+			broadcastPublicIndex(orgId);
+		}
 		return c.json({ success: true, data: collection });
 	} catch (err) {
 		await recordWideError({
@@ -364,6 +389,7 @@ apiRouteAdminKnowledgeBase.post("/collection/reorder", async (c) => {
 		return c.json({ success: false, error: "The collections changed. Refresh and try again." }, 409);
 	}
 	await broadcastCollections(orgId, sseClientId);
+	if ((await listLiveKbArticleIds(orgId)).length) broadcastPublicIndex(orgId);
 	return c.json({ success: true });
 });
 
@@ -396,6 +422,8 @@ apiRouteAdminKnowledgeBase.post("/collection/move-articles", async (c) => {
 	}
 
 	try {
+		const movedIds = articles.map((a) => a.id);
+		const liveBefore = await listLiveKbArticleIds(orgId, { articleIds: movedIds });
 		let position = await nextKbPosition(orgId, to.id);
 		for (const article of articles) {
 			await updateKbArticle(
@@ -405,11 +433,10 @@ apiRouteAdminKnowledgeBase.post("/collection/move-articles", async (c) => {
 				session?.userId ?? null
 			);
 		}
-		await broadcastArticles(
-			orgId,
-			articles.map((a) => a.id),
-			sseClientId
-		);
+		await broadcastArticles(orgId, movedIds, sseClientId);
+		if (liveBefore.length || (await listLiveKbArticleIds(orgId, { articleIds: movedIds })).length) {
+			broadcastPublicIndex(orgId);
+		}
 		return c.json({ success: true, data: { moved: articles.length } });
 	} catch (err) {
 		await recordWideError({
@@ -616,6 +643,7 @@ apiRouteAdminKnowledgeBase.patch("/article/update", async (c) => {
 	if (blocked) return c.json({ success: false, ...blocked }, 403);
 
 	try {
+		const wasLive = await isLiveKbArticle(orgId, articleId);
 		if (Object.keys(patch).length) await updateKbArticle(orgId, articleId, patch, userId || null);
 		if (draftTitle !== undefined) {
 			const draft = await setKbArticleDraftTitle(orgId, articleId, draftTitle, userId || null);
@@ -623,6 +651,7 @@ apiRouteAdminKnowledgeBase.patch("/article/update", async (c) => {
 		}
 		const row = await getKbAdminArticle(orgId, articleId);
 		if (row) broadcast(orgId, sseClientId, "UPDATE_KB_ARTICLES", [row]);
+		if (wasLive || (await isLiveKbArticle(orgId, articleId))) broadcastPublicArticle(orgId, articleId);
 		return c.json({ success: true, data: row });
 	} catch (err) {
 		await recordWideError({
@@ -650,6 +679,7 @@ apiRouteAdminKnowledgeBase.post("/article/reorder", async (c) => {
 		return c.json({ success: false, error: "The articles changed. Refresh and try again." }, 409);
 	}
 	await broadcastArticles(orgId, ids, sseClientId);
+	if ((await listLiveKbArticleIds(orgId, { articleIds: ids })).length) broadcastPublicIndex(orgId);
 	return c.json({ success: true });
 });
 
@@ -678,10 +708,12 @@ apiRouteAdminKnowledgeBase.delete("/article/delete", async (c) => {
 		return c.json(denied("delete articles"), 401);
 	}
 	const mediaUrls = await listKbArticleMediaUrls(orgId, articleId);
+	const wasLive = await isLiveKbArticle(orgId, articleId);
 	if (!(await deleteKbArticle(orgId, articleId))) {
 		return c.json({ success: false, error: "Article not found" }, 404);
 	}
 	broadcast(orgId, sseClientId, "DELETE_KB_ARTICLE", { id: articleId });
+	if (wasLive) broadcastPublicArticle(orgId, articleId);
 	await removeUnusedKbFiles(c, orgId, session?.userId || "", mediaUrls);
 	return c.json({ success: true });
 });
@@ -771,6 +803,8 @@ apiRouteAdminKnowledgeBase.patch("/tag/update", async (c) => {
 		const tags = await broadcastTags(orgId, sseClientId);
 		// Article rows carry their tags' name, color and visibility.
 		await broadcastArticles(orgId, await listKbTagArticleIds(orgId, tagId), sseClientId);
+		const wasOrIsPublic = current.visible === "public" || tag?.visible === "public";
+		if (wasOrIsPublic && (await listLiveKbArticleIds(orgId, { tagId })).length) broadcastPublicIndex(orgId);
 		return c.json({ success: true, data: { tag, tags } });
 	} catch (err) {
 		await recordWideError({
@@ -793,10 +827,16 @@ apiRouteAdminKnowledgeBase.delete("/tag/delete", async (c) => {
 		return c.json(denied("manage tags"), 401);
 	}
 	try {
+		const current = await db.query.kbTag.findFirst({
+			where: and(eq(schema.kbTag.organizationId, orgId), eq(schema.kbTag.id, tagId)),
+			columns: { visible: true },
+		});
+		const wasShown = current?.visible === "public" && (await listLiveKbArticleIds(orgId, { tagId })).length > 0;
 		const result = await deleteKbTag(orgId, tagId);
 		if (!result) return c.json({ success: false, error: "Tag not found" }, 404);
 		const tags = await broadcastTags(orgId, sseClientId);
 		await broadcastArticles(orgId, result.articleIds, sseClientId);
+		if (wasShown) broadcastPublicIndex(orgId);
 		return c.json({ success: true, data: { tags, articleIds: result.articleIds } });
 	} catch (err) {
 		await recordWideError({
@@ -843,6 +883,7 @@ apiRouteAdminKnowledgeBase.post("/article/tags", async (c) => {
 	}
 	const row = await getKbAdminArticle(orgId, articleId);
 	if (row) broadcast(orgId, sseClientId, "UPDATE_KB_ARTICLES", [row]);
+	if (await isLiveKbArticle(orgId, articleId)) broadcastPublicArticle(orgId, articleId);
 	return c.json({ success: true, data: row });
 });
 
@@ -969,24 +1010,6 @@ apiRouteAdminKnowledgeBase.post("/article/presence", async (c) => {
 });
 
 // ─── Publishing (SAY-123) ────────────────────────────────────────────────────
-
-/** Whether readers can see the article: published, public, in a public collection. */
-async function isLiveKbArticle(orgId: string, articleId: string) {
-	const row = await db.query.kbArticle.findFirst({
-		where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)),
-		columns: { publishedAt: true, visible: true },
-		with: { collection: { columns: { visible: true } } },
-	});
-	return !!row?.publishedAt && row.visible === "public" && row.collection.visible === "public";
-}
-
-/**
- * Tells open public pages that an article changed (published, updated or taken down). Only the id: readers refetch
- * through the public API, which applies its own visibility rules. Sent when the article is live before or after.
- */
-function broadcastPublicArticle(orgId: string, articleId: string) {
-	sseBroadcastPublic(orgId, { type: "UPDATE_KB_PUBLIC_ARTICLE", data: { articleId } });
-}
 
 /**
  * Publishes the draft. `revision` is the draft revision the publisher was looking at; if someone saved since, nothing

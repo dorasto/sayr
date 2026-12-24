@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import type { schema } from "@repo/database";
-import { type PublicTaskSource, toPublicApiRelease, toPublicApiTask } from "./serialize";
+import { type PublicTaskSource, toPublicApiKbArticle, toPublicApiRelease, toPublicApiTask } from "./serialize";
 
 beforeAll(() => {
 	process.env.APP_ENV = "production";
@@ -134,5 +134,46 @@ describe("toPublicApiRelease", () => {
 		const out = toPublicApiRelease({ ...release, description: null }, "doras", []);
 		expect(out.descriptionHtml).toBe("");
 		expect(out.descriptionMarkdown).toBe("");
+	});
+});
+
+describe("toPublicApiKbArticle", () => {
+	const article = {
+		id: "article-1",
+		title: "Getting started",
+		slug: "getting-started",
+		publishedContent: {
+			type: "doc",
+			content: [
+				{
+					type: "paragraph",
+					content: [
+						{ type: "text", text: "Click ", marks: [] },
+						{ type: "text", text: "here", marks: [{ type: "link", attrs: { href: "javascript:alert(1)" } }] },
+						{ type: "text", text: " or ", marks: [] },
+						{ type: "text", text: "docs", marks: [{ type: "link", attrs: { href: "https://sayr.io/docs" } }] },
+					],
+				},
+			],
+		},
+		publishedAt: createdAt,
+		publishedVersion: 3,
+		// A full collection row, as `getPublicKbArticleBySlug` returns it.
+		collection: { id: "col-1", name: "Guides", slug: "guides", createdBy: "user-1", visible: "public" },
+	};
+
+	it("only includes the collection's public fields", () => {
+		const out = toPublicApiKbArticle(article, "acme", []);
+		expect(out.collection).toEqual({ id: "col-1", name: "Guides", slug: "guides" });
+		expect(out.url).toBe("https://acme.sayr.io/kb/guides/getting-started");
+	});
+
+	it("drops script-capable links from the content, HTML and Markdown", () => {
+		const out = toPublicApiKbArticle(article, "acme", []);
+		expect(out.contentHtml).not.toContain("javascript:");
+		expect(out.contentMarkdown).not.toContain("javascript:");
+		expect(JSON.stringify(out.content)).not.toContain("javascript:");
+		expect(out.contentHtml).toContain('href="https://sayr.io/docs"');
+		expect(out.contentHtml).toContain("here");
 	});
 });

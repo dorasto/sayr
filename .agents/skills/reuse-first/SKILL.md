@@ -41,6 +41,9 @@ The general rule in `AGENTS.md` ("Search before you build") still applies; this 
 | File upload | `POST /file` (user or org-private via `privateId`) | `apps/backend/routes/api/internal/v1/file.ts` |
 | File delete | `parseStoredFileUrl` (URL validation + storage key), `canDeleteStoredFile` (own file, or org admin for others' org-private files), `removeStoredFile`. Used by `DELETE /file` and by KB article delete / draft discard (`removeUnusedKbFiles`) | `apps/backend/lib/files.ts` |
 | Media URLs in a ProseKit doc | `extractMediaUrls(doc)` (image/video `src`) | `@repo/util` |
+| Rendering stored ProseKit content outside the editor | `sanitizeDocJSON(doc)` first (drops `javascript:` links / media), `isSafeLinkHref`, `normalizeDocJSON`; excerpts with `buildExcerpt(doc, length)` | `@repo/util` |
+| Public (no key) API route | `apps/backend/routes/api/public/v1/` — serializers in `serialize.ts` (pick fields one by one: never spread a DB row), docs via `describeOkNotFound` / `describePaginatedRoute`. The knowledge base routes (`knowledgeBase.ts`) add per-IP `checkFixedWindowRateLimit` and a 60s `Cache-Control`. After adding a route, patch its paths into `apps/landing/src/data/openapi-public.json` (4-space JSON) and run `pnpm -F landing openapi:generate` | that folder |
+| Telling public pages / SDK sites a KB change happened | `broadcastPublicArticle` / `broadcastPublicIndex` in `internal/v1/knowledgeBase.ts`, only when `listLiveKbArticleIds` shows a live article was or is affected; add the type to `packages/public/src/events/types.ts` too | `apps/backend/routes/api/internal/v1/knowledgeBase.ts` |
 | KB files still in use | `listKbArticleMediaUrls`, `findUnusedKbMediaUrls` (every draft, published copy and version in the org) | `packages/database/src/functions/knowledgeBase.ts` |
 | URL → ids / file name | `extractIdsFromUrl`, `getFileNameFromUrl`, `ensureCdnUrl` | `@repo/util` |
 

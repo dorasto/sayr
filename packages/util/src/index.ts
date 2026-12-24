@@ -17,6 +17,7 @@ export {
 	scopeToPermissionPath,
 } from "./api-scopes";
 export { BANNED_SLUGS, isSlugBanned } from "./bannedSlugs";
+export { buildExcerpt, EXCERPT_LENGTH } from "./excerpt";
 export {
 	defaultOrgAiSettings,
 	isAiFeatureEnabled,
@@ -24,6 +25,7 @@ export {
 	type OrgAiSettings,
 	resolveOrgAiStatus,
 } from "./org-ai";
+export { type DocNodeJSON, isSafeLinkHref, normalizeDocJSON, sanitizeDocJSON } from "./prosekit-sanitize";
 export { extractMediaUrls, extractPlainText, type PlainTextNode } from "./prosekit-text";
 
 /**

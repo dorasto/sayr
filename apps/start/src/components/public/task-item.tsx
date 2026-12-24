@@ -1,7 +1,7 @@
 import type { schema } from "@repo/database";
 import { Avatar, AvatarFallback, AvatarImage } from "@repo/ui/components/avatar";
 import { Label } from "@repo/ui/components/label";
-import { ensureCdnUrl, getInitials } from "@repo/util";
+import { buildExcerpt, ensureCdnUrl, getInitials } from "@repo/util";
 import { IconBrandGithub, IconMessage } from "@tabler/icons-react";
 import { Link } from "@tanstack/react-router";
 import { useContext } from "react";
@@ -10,7 +10,6 @@ import { FieldLabel } from "@/components/board/fields/field-label";
 import { FieldStatus } from "@/components/board/fields/field-status";
 import { usePublicOrganizationLayout } from "@/contexts/publicContextOrg";
 import { formatBoardTime, formatShortName } from "@/lib/portal/board-row";
-import { buildExcerpt } from "@/lib/portal/excerpt";
 import { getPortalStatus } from "@/lib/portal/status";
 import { useBoardReleases } from "./portal/board/useBoardSideData";
 import { useBoardVote } from "./portal/board/useBoardVote";
