@@ -18,13 +18,13 @@ import { ActivityBody } from "./portal/activity/ActivityBody";
 import { PortalSearch } from "./portal/search/PortalSearch";
 
 /**
- * 64px public top bar: org mark + name, Feedback / Changelog, search palette trigger, Log in or user avatar. The avatar
+ * 64px public top bar: org mark + name, Feedback / Changelog / Knowledge base (when it has public articles), search palette trigger, Log in or user avatar. The avatar
  * opens the account settings dialog (with the viewer's activity on this org); `?settings=<tab>` on any portal page
  * opens it on that tab, which is how links and the Connections OAuth return land back in it.
  */
 export default function PublicNavigation() {
 	const { data: session, isPending: sessionPending } = authClient.useSession();
-	const { organization } = usePublicOrganizationLayout();
+	const { organization, hasKnowledgeBase } = usePublicOrganizationLayout();
 	const router = useRouter();
 	const [settingsOpen, setSettingsOpen] = useState(false);
 	const [settingsTab, setSettingsTab] = useState<UserSettingsTab>("general");
@@ -64,6 +64,9 @@ export default function PublicNavigation() {
 			label: "Changelog",
 			active: section === "changelog",
 		},
+		...(hasKnowledgeBase
+			? [{ to: `/orgs/${orgSlug}/kb`, label: "Knowledge base", active: section === "knowledge-base" }]
+			: []),
 	];
 
 	return (

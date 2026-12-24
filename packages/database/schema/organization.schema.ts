@@ -38,6 +38,8 @@ export interface OrganizationSettings {
 	publicTaskAllowBlank: boolean;
 	/** Controls which fields public users may set when creating a task. */
 	publicTaskFields: PublicTaskFieldSettings;
+	/** When true, public knowledge base articles show on the public page. Missing on older orgs: treated as false. */
+	publicKnowledgeBase?: boolean;
 	/** AI feature controls. Missing on older orgs — treated as all-defaults. */
 	ai?: OrgAiSettings;
 }

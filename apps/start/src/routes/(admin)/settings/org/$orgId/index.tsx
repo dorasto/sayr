@@ -1,9 +1,9 @@
-import { Label } from "@repo/ui/components/label";
 import { createFileRoute } from "@tanstack/react-router";
 import { SubWrapper } from "@/components/generic/wrapper";
 import SettingsOrganizationPage from "@/components/pages/admin/settings/orgId/root";
 import Danger from "@/components/pages/admin/settings/orgId/root/danger";
 import Preferences from "@/components/pages/admin/settings/orgId/root/preferences";
+import { SettingsSection } from "@/components/settings/settings-section";
 
 export const Route = createFileRoute("/(admin)/settings/org/$orgId/")({
 	component: RouteComponent,
@@ -12,14 +12,12 @@ export const Route = createFileRoute("/(admin)/settings/org/$orgId/")({
 function RouteComponent() {
 	return (
 		<SubWrapper title="Organization Settings" style="compact">
-			<div className="flex flex-col gap-3">
-				<Label variant={"heading"}>General</Label>
+			<SettingsSection title="General">
 				<SettingsOrganizationPage />
-			</div>
-			<div className="flex flex-col gap-3">
-				<Label variant={"heading"}>Preferences</Label>
+			</SettingsSection>
+			<SettingsSection title="Preferences">
 				<Preferences />
-			</div>
+			</SettingsSection>
 			<Danger />
 		</SubWrapper>
 	);

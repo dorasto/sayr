@@ -10,6 +10,22 @@ import { organization } from "./organization.schema";
 // importing it from task.schema.ts hits a circular import.
 const kbVisibleEnum = v.pgEnum("visible", ["public", "private"]);
 
+const tsvector = v.customType<{ data: string }>({
+	dataType() {
+		return "tsvector";
+	},
+});
+
+/**
+ * Search text for a ProseKit document column: every `text` value in the JSON (so node types and attributes such as
+ * link URLs are left out). Postgres keeps it up to date itself, whichever code path writes the content.
+ */
+function contentSearchVector(column: string, weight: "A" | "B") {
+	return sql.raw(
+		`setweight(to_tsvector('english', coalesce(jsonb_path_query_array("${column}", 'strict $.**.text'), '[]'::jsonb)), '${weight}')`
+	);
+}
+
 /*
  * Knowledge base (SAY-116). An organization's knowledge base holds collections; collections hold articles.
  *
@@ -76,11 +92,16 @@ export const kbArticle = table(
 		publishedBy: v.text("published_by").references(() => user.id, { onDelete: "set null" }),
 		// Latest published version number; 0 when never published.
 		publishedVersion: v.integer("published_version").notNull().default(0),
+		// Title (weight A) and published text (weight B), for `searchKbArticles`. Generated: never written directly.
+		searchVector: tsvector("search_vector").generatedAlwaysAs(
+			sql`setweight(to_tsvector('english', coalesce("title", '')), 'A') || ${contentSearchVector("published_content", "B")}`
+		),
 		createdAt: v.timestamp("created_at").$defaultFn(() => new Date()),
 		updatedAt: v.timestamp("updated_at").$defaultFn(() => new Date()),
 	},
 	(t) => [
 		v.unique("kb_article_org_slug_unique").on(t.organizationId, t.slug),
+		v.index("idx_kb_article_search").using("gin", t.searchVector),
 		v.index("idx_kb_article_collection_position").on(t.collectionId, t.position),
 		v.index("idx_kb_article_org_published").on(t.organizationId, t.publishedAt),
 		v.index("idx_kb_article_author").on(t.authorId),
@@ -95,23 +116,31 @@ export type kbArticleType = typeof kbArticle.$inferSelect;
  * The article's single shared draft. `revision` goes up by one on every save; a save carries the revision it was
  * based on and is rejected if the row has moved on, so two editors cannot silently overwrite each other.
  */
-export const kbArticleDraft = table("kb_article_draft", {
-	articleId: v
-		.text("article_id")
-		.primaryKey()
-		.references(() => kbArticle.id, { onDelete: "cascade" }),
-	organizationId: v
-		.text("organization_id")
-		.notNull()
-		.references(() => organization.id, { onDelete: "cascade" }),
-	content: v.jsonb("content").$type<NodeJSON>(),
-	// A title change waiting to be published; null when it's the live title. Only used once the article has been
-	// published: before that nothing is live, so the article's own title is edited directly.
-	title: v.varchar("title", { length: 300 }),
-	revision: v.integer("revision").notNull().default(0),
-	updatedBy: v.text("updated_by").references(() => user.id, { onDelete: "set null" }),
-	updatedAt: v.timestamp("updated_at").$defaultFn(() => new Date()),
-});
+export const kbArticleDraft = table(
+	"kb_article_draft",
+	{
+		articleId: v
+			.text("article_id")
+			.primaryKey()
+			.references(() => kbArticle.id, { onDelete: "cascade" }),
+		organizationId: v
+			.text("organization_id")
+			.notNull()
+			.references(() => organization.id, { onDelete: "cascade" }),
+		content: v.jsonb("content").$type<NodeJSON>(),
+		// A title change waiting to be published; null when it's the live title. Only used once the article has been
+		// published: before that nothing is live, so the article's own title is edited directly.
+		title: v.varchar("title", { length: 300 }),
+		revision: v.integer("revision").notNull().default(0),
+		updatedBy: v.text("updated_by").references(() => user.id, { onDelete: "set null" }),
+		updatedAt: v.timestamp("updated_at").$defaultFn(() => new Date()),
+		// Pending title and draft text, so admin search finds unpublished work. Generated: never written directly.
+		searchVector: tsvector("search_vector").generatedAlwaysAs(
+			sql`setweight(to_tsvector('english', coalesce("title", '')), 'A') || ${contentSearchVector("content", "B")}`
+		),
+	},
+	(t) => [v.index("idx_kb_article_draft_search").using("gin", t.searchVector)]
+);
 
 export type kbArticleDraftType = typeof kbArticleDraft.$inferSelect;
 

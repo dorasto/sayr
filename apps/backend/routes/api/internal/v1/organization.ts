@@ -116,6 +116,7 @@ const WRITABLE_SETTINGS_KEYS: ReadonlySet<string> = new Set<keyof OrganizationSe
 	"enablePublicPage",
 	"publicTaskAllowBlank",
 	"publicTaskFields",
+	"publicKnowledgeBase",
 	"ai",
 ]);
 

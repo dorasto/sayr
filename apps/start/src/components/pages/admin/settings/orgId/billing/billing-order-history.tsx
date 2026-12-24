@@ -1,11 +1,11 @@
 import { Badge } from "@repo/ui/components/badge";
 import { Button } from "@repo/ui/components/button";
-import { Label } from "@repo/ui/components/label";
 import { Skeleton } from "@repo/ui/components/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@repo/ui/components/table";
 import { formatDate } from "@repo/util";
 import { IconChevronLeft, IconChevronRight, IconDownload, IconFileInvoice } from "@tabler/icons-react";
 import { useCallback, useEffect, useState } from "react";
+import { SettingsSection } from "@/components/settings/settings-section";
 import { useLayoutOrganizationSettings } from "@/contexts/ContextOrgSettings";
 import { getOrderHistory, getOrderInvoice, type OrderEntry } from "@/lib/fetches/organization";
 import { cn } from "@/lib/utils";
@@ -122,47 +122,44 @@ export function BillingOrderHistory() {
 
 	if (loading && orders.length === 0) {
 		return (
-			<div className="flex flex-col gap-3">
-				<Label variant="subheading">Invoice History</Label>
+			<SettingsSection title="Invoice History">
 				<div className="flex flex-col gap-2">
 					{[1, 2, 3].map((i) => (
 						<Skeleton key={i} className="h-12 rounded-lg" />
 					))}
 				</div>
-			</div>
+			</SettingsSection>
 		);
 	}
 
 	if (error) {
 		return (
-			<div className="flex flex-col gap-3">
-				<Label variant="subheading">Invoice History</Label>
+			<SettingsSection title="Invoice History">
 				<div className="rounded-lg border p-4 text-sm text-muted-foreground">{error}</div>
-			</div>
+			</SettingsSection>
 		);
 	}
 
 	if (orders.length === 0) {
 		return (
-			<div className="flex flex-col gap-3">
-				<Label variant="subheading">Invoice History</Label>
+			<SettingsSection title="Invoice History">
 				<div className="rounded-lg border p-4 flex items-center gap-3 text-sm text-muted-foreground">
 					<IconFileInvoice className="size-4" />
 					No invoices yet
 				</div>
-			</div>
+			</SettingsSection>
 		);
 	}
 
 	return (
-		<div className="flex flex-col gap-3">
-			<div className="flex items-center justify-between">
-				<Label variant="subheading">Invoice History</Label>
+		<SettingsSection
+			title="Invoice History"
+			action={
 				<span className="text-xs text-muted-foreground">
 					{totalCount} invoice{totalCount !== 1 ? "s" : ""}
 				</span>
-			</div>
-
+			}
+		>
 			<div className="rounded-lg border overflow-hidden">
 				<Table>
 					<TableHeader>
@@ -255,6 +252,6 @@ export function BillingOrderHistory() {
 					</div>
 				</div>
 			)}
-		</div>
+		</SettingsSection>
 	);
 }

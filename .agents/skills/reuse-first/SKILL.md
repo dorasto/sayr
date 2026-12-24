@@ -46,6 +46,8 @@ The general rule in `AGENTS.md` ("Search before you build") still applies; this 
 | Any read/write | an existing function in `packages/database/src/functions/*` first; otherwise add one there using the drizzle query API (`db.query.x.findFirst/findMany`, `db.insert/update/delete`) like its neighbours |
 | Users by id | `getUserById`, `getUsersByIds` (returns `UserSummary`) |
 | Org member ids | `getOrgMemberUserIds` |
+| Knowledge base search | `searchKbArticles(text, { scope: "public" \| "member", ... })` — Postgres full-text over the generated `search_vector` columns, plus typo matching on titles (`word_similarity`) and tag names. Public scope = `kbArticlePublicWhere` + public tags; member scope includes drafts the user can see. Build new KB search UIs on it (admin: `GET /admin/knowledge-base/search`; public: `searchPublicKb`), never a `LIKE` scan |
+| Public KB visibility | `kbArticlePublicWhere()` — the one definition of "readable on the public page" |
 | Types | `$inferSelect`/`$inferInsert`, extended types in the schema index — derive, don't redeclare |
 | Raw SQL | only with the user's OK and only when the query builder can't express it; `db.execute` returns an array (postgres-js) |
 

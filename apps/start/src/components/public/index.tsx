@@ -127,7 +127,7 @@ export default function PublicOrgHomePage() {
 	const countsQuery = useBoardCounts(orgId);
 	const { releases } = useBoardReleases(organization.slug);
 	// Modal and closed-on-load below 1024px (a sheet that never auto-opens); `undefined` (platform default) above.
-	const { modal } = usePanelViewportDefaults(PUBLIC_BOARD_PANEL_ID);
+	const { modal, defaultOpen } = usePanelViewportDefaults(PUBLIC_BOARD_PANEL_ID);
 	// `?task` set = the panel is showing a post (BoardPanelProvider swaps the content on the same param).
 	const showingPost = normalizeShortId(taskParam) !== null;
 	const panels = useMemo(
@@ -136,9 +136,10 @@ export default function PublicOrgHomePage() {
 				...BOARD_PANEL,
 				...(showingPost ? POST_PANEL_VIEW : OVERVIEW_PANEL_VIEW),
 				modal,
+				defaultOpen,
 			},
 		}),
-		[modal, showingPost]
+		[modal, defaultOpen, showingPost]
 	);
 
 	// Keep the shared layout copy of the loaded posts in sync (the post page's related posts, parent/sub-task lookup and

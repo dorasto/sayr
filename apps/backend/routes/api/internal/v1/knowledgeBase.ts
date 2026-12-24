@@ -33,6 +33,7 @@ import {
 	restoreKbArticleVersion,
 	saveKbArticleDraft,
 	schema,
+	searchKbArticles,
 	setKbArticleDraftTitle,
 	setKbArticleTags,
 	unpublishKbArticle,
@@ -172,6 +173,27 @@ apiRouteAdminKnowledgeBase.get("/", async (c) => {
 		listKbTags(orgId),
 	]);
 	return c.json({ success: true, data: { collections, articles, tags } });
+});
+
+/**
+ * Searches the articles of every organization the user belongs to (drafts and private ones included), or just
+ * `org_id`'s. Used by the admin command palette and knowledge base page; see `searchKbArticles`.
+ */
+apiRouteAdminKnowledgeBase.get("/search", async (c) => {
+	const session = c.get("session");
+	if (!session?.userId) return c.json({ success: false, error: "UNAUTHORIZED" }, 401);
+	const query = c.req.query("q") ?? "";
+	if (query.trim().length < 2) return c.json({ success: true, data: [] });
+	const limit = Number.parseInt(c.req.query("limit") ?? "", 10) || 10;
+	const results = await searchKbArticles(query, {
+		scope: "member",
+		userId: session.userId,
+		orgId: c.req.query("org_id") || undefined,
+		collectionId: c.req.query("collection_id") || undefined,
+		tagId: c.req.query("tag_id") || undefined,
+		limit,
+	});
+	return c.json({ success: true, data: results });
 });
 
 // ─── Collections ─────────────────────────────────────────────────────────────

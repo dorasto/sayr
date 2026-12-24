@@ -1,4 +1,4 @@
-import { db, getIssueTemplates, getLabels, getOrganizationPublic } from "@repo/database";
+import { db, getIssueTemplates, getLabels, getOrganizationPublic, hasPublicKbArticles } from "@repo/database";
 import { getEditionCapabilities } from "@repo/edition";
 import { createFileRoute, Outlet, useRouterState } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
@@ -58,6 +58,7 @@ const fetchPublicOrganizationAndTasks = createServerFn({ method: "GET" })
 				labels: [],
 				categories: [],
 				issueTemplates: [],
+				hasKnowledgeBase: false,
 			};
 		}
 
@@ -69,18 +70,21 @@ const fetchPublicOrganizationAndTasks = createServerFn({ method: "GET" })
 				labels: [],
 				categories: [],
 				issueTemplates: [],
+				hasKnowledgeBase: false,
 			};
 		}
 
-		const [labels, categories, issueTemplates] = await Promise.all([
+		const [labels, categories, issueTemplates, hasKnowledgeBase] = await Promise.all([
 			getLabels(organization.id, "public"),
 			db.query.category.findMany({
 				where: (c, { eq }) => eq(c.organizationId, organization.id),
 			}),
 			getIssueTemplates(organization.id),
+			// The knowledge base shows in the nav only when it's turned on and has something public to read.
+			organization.settings.publicKnowledgeBase ? hasPublicKbArticles(organization.id) : false,
 		]);
 
-		return { organization, labels, categories, issueTemplates };
+		return { organization, labels, categories, issueTemplates, hasKnowledgeBase };
 	});
 
 export const Route = createFileRoute("/orgs/$orgSlug")({
@@ -124,12 +128,13 @@ export const Route = createFileRoute("/orgs/$orgSlug")({
 });
 
 function PublicLayout() {
-	const { organization, labels, categories, issueTemplates } = Route.useLoaderData();
+	const { organization, labels, categories, issueTemplates, hasKnowledgeBase } = Route.useLoaderData();
 	const pathname = useRouterState({ select: (s) => s.location.pathname });
 	// Every public page is a portal page: it renders its own `Page` (which owns the scroll container and any side
 	// panel) directly on the canvas, with no card chrome around it. The board is `/orgs/x`, a post is `/orgs/x/123`.
 	const isPortalPage =
-		/^\/orgs\/[^/]+\/?$/.test(pathname) || /^\/orgs\/[^/]+\/(\d+|new|roadmap|activity|releases)(\/|$)/.test(pathname);
+		/^\/orgs\/[^/]+\/?$/.test(pathname) ||
+		/^\/orgs\/[^/]+\/(\d+|new|roadmap|activity|releases|kb)(\/|$)/.test(pathname);
 
 	if (!organization?.settings?.enablePublicPage) {
 		return <OrganizationUnavailable />;
@@ -141,6 +146,7 @@ function PublicLayout() {
 			labels={labels}
 			categories={categories}
 			issueTemplates={issueTemplates}
+			hasKnowledgeBase={hasKnowledgeBase}
 		>
 			<div className="portal flex h-dvh flex-col overflow-hidden bg-backgroud text-foreground">
 				<PublicNavigation />

@@ -16,7 +16,7 @@ Related skills: `page-component` (page layout and side panels), `page-header` (t
 
 ## Workflow: copy the nearest sibling
 
-1. **Find the closest existing screen** and open it in code (and in the browser if one's running). New panel? Copy the task panel (`components/tasks/task/task-content.tsx` + `TaskFieldToolbar variant="sidebar"`). New detail page? Copy the task page or the public post page. New list? It's probably a `board` provider, not a new list. New settings section? Copy a sibling under `components/pages/admin/settings`.
+1. **Find the closest existing screen** and open it in code (and in the browser if one's running). New panel? Copy the task panel (`components/tasks/task/task-content.tsx` + `TaskFieldToolbar variant="sidebar"`). New detail page? Copy the task page or the public post page. New list? It's probably a `board` provider, not a new list. New settings page or section? Use `SettingsSection`/`SettingsGroup`/`SettingsCard` (see "Settings pages" below).
 2. **Reuse its components and classNames verbatim** for the same kind of element: same row, same heading, same chip, same spacing. Consistency beats local improvement; if the sibling's style looks wrong, fix it in the shared place so both change.
 3. **Search before building** (AGENTS.md): grep `packages/ui/src/components`, `apps/start/src/components/tasks/shared`, `components/board/fields`, `components/public/portal/ui`, and `@repo/util` for the thing you're about to write.
 4. **Compare side by side** with the sibling at the end: alignment, font size, icon size, gaps, hover states. "Rows don't line up", "inputs are a different colour", and "this is centered but the task panel isn't" are the regressions users actually report.
@@ -70,6 +70,16 @@ Sizes: app chrome is mostly `size="sm"` or a custom `h-6`/`h-7` with `text-xs`; 
 - **Radius:** chips and small buttons `rounded-lg`/`rounded-xl` (Button `primary` is `rounded-xl`), cards and tiles `rounded-xl`.
 - **Icons:** `size-4` inside default Buttons (the Button forces `[&_svg]:size-4`), `size-3`/`size-3.5` in tight `text-xs` meta lines.
 - **Spacing:** `gap-*` on flex/grid parents, not margins between siblings. Panels pad themselves (`page-component`), so content rendered into a panel has an unpadded root.
+
+## Settings pages
+
+Every user and organization settings page has the same three levels, built from `components/settings/settings-section.tsx`:
+
+1. **Page:** `SubWrapper` with `title`, `description` and `style="compact"` (in the route file).
+2. **Section:** `SettingsSection title="…"`, the larger heading (`Label variant="heading"`). Optional `description` (one short muted line, only when the cards can't say it) and `action` (right-aligned, e.g. a count or "+" button). Sections are direct children of the `SubWrapper` (or of a page component returning a fragment), so its `gap-9` spaces them. A section that is one card holds a `SettingsCard` of `Tile`s.
+3. **Group:** `SettingsGroup title="…"`, the smaller subheading (`Label variant="subheading"`) plus its card, only when a section holds several cards (Preferences: "General configuration", "Public page settings", "Public task creation"). Groups are spaced `gap-6` by the section.
+
+Rules: never a subheading without a section heading above it; no loose paragraphs between a heading and its card (explanations go in the page description, the section's `description`, or the `TileDescription`); a page that's a single list (Labels, Categories, Security) can skip sections and put its card straight under the page title. Headings live in the route or page component, not in section components that are also reused elsewhere (the user settings dialog reuses `ConnectionsSettings`/`SecuritySettings`).
 
 ## Gotchas
 

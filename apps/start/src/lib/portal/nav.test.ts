@@ -22,6 +22,8 @@ describe("getPortalSection", () => {
 		expect(getPortalSection("/orgs/acme/releases", "acme")).toBe("changelog");
 		expect(getPortalSection("/orgs/acme/releases/0.7.0", "acme")).toBe("changelog");
 		expect(getPortalSection("/orgs/acme/activity/", "acme")).toBe("activity");
+		expect(getPortalSection("/orgs/acme/kb", "acme")).toBe("knowledge-base");
+		expect(getPortalSection("/orgs/acme/kb/getting-started/connect-github", "acme")).toBe("knowledge-base");
 	});
 
 	it("does not match a path that merely starts with a section name", () => {

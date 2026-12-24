@@ -1,12 +1,12 @@
 import { Alert, AlertDescription, AlertTitle } from "@repo/ui/components/alert";
 import { Badge } from "@repo/ui/components/badge";
 import { Tile, TileDescription, TileTitle } from "@repo/ui/components/doras-ui/tile";
-import { Label } from "@repo/ui/components/label";
 import { Progress } from "@repo/ui/components/progress";
 import { Separator } from "@repo/ui/components/separator";
 import { Skeleton } from "@repo/ui/components/skeleton";
 import { formatDate as formatDateUtil } from "@repo/util";
 import { IconAlertTriangle, IconInfoCircle, IconSparkles } from "@tabler/icons-react";
+import { SettingsSection } from "@/components/settings/settings-section";
 import { useLayoutOrganizationSettings } from "@/contexts/ContextOrgSettings";
 import type { SubscriptionDetails } from "@/lib/fetches/organization";
 import { cn } from "@/lib/utils";
@@ -94,14 +94,13 @@ export function BillingSubscriptionDetails({ subscription }: BillingSubscription
 
 	if (!subscription) {
 		return (
-			<div className="flex flex-col gap-3">
-				<Label variant="subheading">Subscription</Label>
+			<SettingsSection title="Subscription">
 				<div className="grid grid-cols-1 md:grid-cols-3 gap-3">
 					{[1, 2, 3].map((i) => (
 						<Skeleton key={i} className="h-20 rounded-lg" />
 					))}
 				</div>
-			</div>
+			</SettingsSection>
 		);
 	}
 
@@ -110,9 +109,7 @@ export function BillingSubscriptionDetails({ subscription }: BillingSubscription
 	const pricePerSeat = subscription.seats ? subscription.amount / subscription.seats : subscription.amount;
 
 	return (
-		<div className="flex flex-col gap-3">
-			<Label variant="subheading">Subscription</Label>
-
+		<SettingsSection title="Subscription">
 			<div className="flex flex-col gap-3">
 				{/* Plan & Status */}
 				<Tile className="md:w-full flex-col items-start gap-2">
@@ -223,6 +220,6 @@ export function BillingSubscriptionDetails({ subscription }: BillingSubscription
 					</Alert>
 				</Tile>
 			</div>
-		</div>
+		</SettingsSection>
 	);
 }

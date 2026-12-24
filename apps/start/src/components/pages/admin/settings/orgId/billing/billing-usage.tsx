@@ -1,8 +1,8 @@
 import { Tile, TileDescription, TileTitle } from "@repo/ui/components/doras-ui/tile";
-import { Label } from "@repo/ui/components/label";
 import { Progress } from "@repo/ui/components/progress";
 import { cn } from "@repo/ui/lib/utils";
 import { IconInfinity } from "@tabler/icons-react";
+import { SettingsSection } from "@/components/settings/settings-section";
 
 export interface UsageEntry {
 	current: number;
@@ -18,8 +18,7 @@ interface BillingUsageProps {
 
 export function BillingUsage({ usage }: BillingUsageProps) {
 	return (
-		<div className="flex flex-col gap-3">
-			<Label variant={"subheading"}>Usage</Label>
+		<SettingsSection title="Usage">
 			<div className="grid grid-cols-2 gap-3">
 				{Object.entries(usage).map(([key, { current, limit, label: customLabel }]) => {
 					const label = customLabel ?? key.replace(/([A-Z])/g, " $1").replace(/^./, (s) => s.toUpperCase());
@@ -50,6 +49,6 @@ export function BillingUsage({ usage }: BillingUsageProps) {
 					);
 				})}
 			</div>
-		</div>
+		</SettingsSection>
 	);
 }

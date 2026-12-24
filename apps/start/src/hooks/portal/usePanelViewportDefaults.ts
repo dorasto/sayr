@@ -11,9 +11,12 @@ import { sidebarActions } from "@/lib/sidebar/sidebar-store";
  * once on load, so the page is not covered by a backdrop on arrival; the page's toggle opens it on demand. Phones
  * already get this from `Page` itself.
  *
- * Returns the `modal` value for the panel config: `undefined` (let `Page` decide) on wide screens, `true` below.
+ * Returns `modal` and `defaultOpen` for the panel config; spread both in. `modal` is `undefined` (let `Page` decide) on
+ * wide screens and `true` below. `defaultOpen` is false below 1024px: `Page` registers a panel a render after this
+ * hook's close has run, and for `persistOpenState: false` panels that registration resets the panel to `defaultOpen`
+ * (its own mobile check stops at 768px), which reopened the panel on every navigation between 768 and 1024px.
  */
-export function usePanelViewportDefaults(panelId: string): { modal: boolean | undefined } {
+export function usePanelViewportDefaults(panelId: string): { modal: boolean | undefined; defaultOpen: boolean } {
 	const wide = usePanelDocked();
 	const panel = usePanel(panelId);
 	const settled = useRef(false);
@@ -25,5 +28,7 @@ export function usePanelViewportDefaults(panelId: string): { modal: boolean | un
 		if (!window.matchMedia(PANEL_DESKTOP_QUERY).matches && panel.isOpen) sidebarActions.setOpen(panelId, false);
 	}, [panel.isRegistered, panel.isOpen, panelId]);
 
-	return { modal: wide ? undefined : true };
+	// Read the media query directly when we can, for the same reason as above; `Page` only reads this on the client.
+	const dockedNow = typeof window === "undefined" ? wide : window.matchMedia(PANEL_DESKTOP_QUERY).matches;
+	return { modal: wide ? undefined : true, defaultOpen: dockedNow };
 }

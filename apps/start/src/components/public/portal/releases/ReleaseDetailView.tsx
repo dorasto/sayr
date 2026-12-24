@@ -66,7 +66,7 @@ export function ReleaseDetailView({ release, tasks, orgId, orgSlug, statusUpdate
 	const { organization, tasks: contextTasks } = usePublicOrganizationLayout();
 	const { setPanelContent } = usePage();
 	const panel = usePanel(PUBLIC_RELEASE_DETAIL_PANEL_ID);
-	const { modal } = usePanelViewportDefaults(PUBLIC_RELEASE_DETAIL_PANEL_ID);
+	const { modal, defaultOpen } = usePanelViewportDefaults(PUBLIC_RELEASE_DETAIL_PANEL_ID);
 	const isMember = useIsOrgMember(organization);
 	const queryClient = useQueryClient();
 	const activity = useReleaseActivity(orgSlug, release.slug);
@@ -153,12 +153,12 @@ export function ReleaseDetailView({ release, tasks, orgId, orgSlug, statusUpdate
 			right: {
 				id: PUBLIC_RELEASE_DETAIL_PANEL_ID,
 				header: { title: panelTitle },
-				defaultOpen: true,
+				defaultOpen,
 				width: "380px",
 				modal,
 			},
 		}),
-		[panelTitle, modal]
+		[panelTitle, modal, defaultOpen]
 	);
 
 	const tint = getReleaseTint(release.color);

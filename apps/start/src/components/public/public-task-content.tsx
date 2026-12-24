@@ -63,7 +63,7 @@ export function PublicTaskContent() {
 	const { task, release, orgSlug, isVoted, voteCount, voteDisabled, handleVote } = usePublicTask();
 	const { setPanelContent } = usePage();
 	const panel = usePanel(PUBLIC_TASK_PANEL_ID);
-	const { modal } = usePanelViewportDefaults(PUBLIC_TASK_PANEL_ID);
+	const { modal, defaultOpen } = usePanelViewportDefaults(PUBLIC_TASK_PANEL_ID);
 
 	// Fetch public tasks for this org if context tasks are empty (e.g., on direct task detail navigation) —
 	// needed for the editor's #task mention list, Related posts, the parent check and sub-tasks.
@@ -150,7 +150,7 @@ export function PublicTaskContent() {
 					right: {
 						id: PUBLIC_TASK_PANEL_ID,
 						header: { title: `Details · ${taskKey}` },
-						defaultOpen: true,
+						defaultOpen,
 						width: "380px",
 						modal,
 					},
