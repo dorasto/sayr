@@ -3,6 +3,7 @@ import { Button } from "@repo/ui/components/button";
 import { Separator } from "@repo/ui/components/separator";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLayoutData } from "@/components/admin/shell/context";
+import { useKnowledgeBaseUsage } from "@/components/knowledge-base/use-knowledge-base";
 import { useLayoutOrganizationSettings } from "@/contexts/ContextOrgSettings";
 import { useServerEventsSubscription } from "@/hooks/useServerEventsSubscription";
 import { getSubscriptionDetails, type SubscriptionDetails } from "@/lib/fetches/organization";
@@ -21,6 +22,7 @@ export default function SettingsOrganizationBillingPage({ limits }: { limits: Pl
 	const { organization, setOrganization, views, issueTemplates, releases } = useLayoutOrganizationSettings();
 	const memberCount = organization.members.filter((m) => m.seatAssigned).length ?? 0;
 	const totalMemberCount = organization.members?.length ?? 0;
+	const kbUsage = useKnowledgeBaseUsage(organization.id);
 	const [subscription, setSubscription] = useState<SubscriptionDetails | null>(null);
 
 	const refreshSubscription = useCallback(() => {
@@ -75,6 +77,8 @@ export default function SettingsOrganizationBillingPage({ limits }: { limits: Pl
 		},
 		teams: { current: teamsCount, limit: limits.teams },
 		releases: { current: releases?.length ?? 0, limit: limits.releases },
+		kbCollections: { current: kbUsage.collections, limit: limits.kbCollections, label: "Knowledge base collections" },
+		kbArticles: { current: kbUsage.articles, limit: limits.kbArticles, label: "Knowledge base articles" },
 	};
 
 	useServerEventsSubscription({

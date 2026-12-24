@@ -8,6 +8,7 @@ import { headlessToast } from "@repo/ui/components/headless-toast";
 import { useIsMobile } from "@repo/ui/hooks/use-mobile.tsx";
 import { cn } from "@repo/ui/lib/utils";
 import {
+	IconBook,
 	IconChevronRight,
 	IconHome,
 	IconPin,
@@ -189,6 +190,24 @@ function OrgSectionNav({ organization, onNavigate }: { organization: Organizatio
 				>
 					<SidebarMenuButton size="small" icon={<IconRocket size={16} />} tooltip="Releases">
 						<span>Releases</span>
+					</SidebarMenuButton>
+				</Link>
+			</SidebarMenuItem>
+			<SidebarMenuItem
+				className="min-h-auto"
+				isActive={activeItemId === sidebarItemId.orgKnowledgeBase(organization.id)}
+			>
+				<Link
+					to="/$orgId/kb"
+					params={{ orgId: organization.id }}
+					onClick={() => {
+						markSidebarClick(sidebarItemId.orgKnowledgeBase(organization.id));
+						onNavigate();
+					}}
+					className="w-full"
+				>
+					<SidebarMenuButton size="small" icon={<IconBook size={16} />} tooltip="Knowledge base">
+						<span>Knowledge base</span>
 					</SidebarMenuButton>
 				</Link>
 			</SidebarMenuItem>

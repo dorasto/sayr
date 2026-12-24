@@ -1,0 +1,1 @@
+ALTER TABLE "kb_article_draft" ADD COLUMN "title" varchar(300);

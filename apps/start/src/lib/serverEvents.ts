@@ -1,9 +1,10 @@
 "use client";
 
-import type { schema } from "@repo/database";
+import type { KbAdminArticle, schema } from "@repo/database";
 import { headlessToast } from "@repo/ui/components/headless-toast";
 import { useStateManagement } from "@repo/ui/hooks/useStateManagement.ts";
 import { sendWindowMessage } from "@repo/ui/hooks/useWindowMessaging.ts";
+import type { NodeJSON } from "prosekit/core";
 import { useEffect, useRef, useState } from "react";
 
 const API_URL = import.meta.env.VITE_APP_ENV === "development" ? "/backend-api" : "/api";
@@ -265,6 +266,47 @@ export type ServerEventMessage =
 	| (BaseMessage & {
 			type: "DELETE_RELEASE";
 			data: { releaseId: string };
+	  })
+	// Knowledge base (SAY-120), `knowledgeBase` room only: the full collection list, and changed article rows.
+	| (BaseMessage & {
+			type: "UPDATE_KB_COLLECTIONS";
+			data: schema.kbCollectionType[];
+	  })
+	| (BaseMessage & {
+			type: "UPDATE_KB_ARTICLES";
+			data: KbAdminArticle[];
+	  })
+	| (BaseMessage & {
+			type: "DELETE_KB_ARTICLE";
+			data: { id: string };
+	  })
+	// The full tag list (SAY-121). Articles whose tags changed arrive separately as UPDATE_KB_ARTICLES.
+	| (BaseMessage & {
+			type: "UPDATE_KB_TAGS";
+			data: schema.kbTagType[];
+	  })
+	// An article's reader feedback changed (SAY-128); open feedback views refetch.
+	| (BaseMessage & {
+			type: "UPDATE_KB_FEEDBACK";
+			data: { articleId: string };
+	  })
+	// Public channel: a live article was published, updated or taken down (SAY-123); readers refetch it.
+	| (BaseMessage & {
+			type: "UPDATE_KB_PUBLIC_ARTICLE";
+			data: { articleId: string };
+	  })
+	// Someone saved or discarded an article's shared draft (SAY-122).
+	| (BaseMessage & {
+			type: "UPDATE_KB_DRAFT";
+			data: {
+				articleId: string;
+				content: NodeJSON | null;
+				/** A title change waiting to be published, or null. */
+				title: string | null;
+				revision: number;
+				updatedBy: string | null;
+				updatedAt: string;
+			};
 	  })
 	| (BaseMessage & {
 			type: "UPDATE_RELEASE_STATUS_UPDATES";

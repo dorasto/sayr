@@ -1,0 +1,1 @@
+ALTER TABLE "kb_tag" ADD COLUMN "visible" "visible" DEFAULT 'public' NOT NULL;

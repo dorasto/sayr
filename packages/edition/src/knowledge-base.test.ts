@@ -126,6 +126,25 @@ describe("checkKbWrite on the free plan", () => {
 		).toBe(true);
 	});
 
+	it("allows public tags and blocks private ones", () => {
+		expect(free(EMPTY, { type: "editTag", visibility: "public" }).allowed).toBe(
+			true,
+		);
+		expect(
+			free(EMPTY, { type: "editTag", visibility: "private" }),
+		).toMatchObject({
+			allowed: false,
+			reason: "privateContent",
+		});
+		expect(
+			free(EMPTY, {
+				type: "editTag",
+				visibility: "public",
+				nextVisibility: "private",
+			}),
+		).toMatchObject({ allowed: false, reason: "privateContent" });
+	});
+
 	it("treats an unknown plan as free", () => {
 		expect(
 			checkKbWrite(
@@ -142,6 +161,7 @@ describe("checkKbWrite without limits", () => {
 	const lots: KbUsage = { collections: 50, articles: 5000 };
 	const actions: KbWriteAction[] = [
 		{ type: "createCollection", visibility: "private" },
+		{ type: "editTag", visibility: "private" },
 		{
 			type: "createArticle",
 			visibility: "private",

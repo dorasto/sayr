@@ -8,6 +8,8 @@ export interface UsageEntry {
 	current: number;
 	/** `null` means unlimited */
 	limit: number | null;
+	/** Shown instead of the label derived from the key. */
+	label?: string;
 }
 
 interface BillingUsageProps {
@@ -19,8 +21,8 @@ export function BillingUsage({ usage }: BillingUsageProps) {
 		<div className="flex flex-col gap-3">
 			<Label variant={"subheading"}>Usage</Label>
 			<div className="grid grid-cols-2 gap-3">
-				{Object.entries(usage).map(([key, { current, limit }]) => {
-					const label = key.replace(/([A-Z])/g, " $1").replace(/^./, (s) => s.toUpperCase());
+				{Object.entries(usage).map(([key, { current, limit, label: customLabel }]) => {
+					const label = customLabel ?? key.replace(/([A-Z])/g, " $1").replace(/^./, (s) => s.toUpperCase());
 					const isUnlimited = limit === null;
 					const pct = isUnlimited ? 0 : Math.round((current / limit) * 100);
 					const isAtLimit = !isUnlimited && current >= limit;

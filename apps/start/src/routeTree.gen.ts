@@ -32,6 +32,7 @@ import { Route as AuthReauthRouteImport } from './routes/auth/reauth'
 import { Route as AuthSignupRouteImport } from './routes/auth/signup'
 import { Route as OrgsOrgSlugRouteRouteImport } from './routes/orgs/$orgSlug/route'
 import { Route as adminOrgIdIndexRouteImport } from './routes/(admin)/$orgId/index'
+import { Route as adminOrgIdKbRouteRouteImport } from './routes/(admin)/$orgId/kb/route'
 import { Route as adminOrgIdTasksRouteRouteImport } from './routes/(admin)/$orgId/tasks/route'
 import { Route as adminConsoleIndexRouteImport } from './routes/(admin)/console/index'
 import { Route as adminHomeIndexRouteImport } from './routes/(admin)/home/index'
@@ -42,6 +43,7 @@ import { Route as adminSettingsConnectionsRouteRouteImport } from './routes/(adm
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as InviteOrgIdIndexRouteImport } from './routes/invite/$orgId/index'
 import { Route as OrgsOrgSlugIndexRouteImport } from './routes/orgs/$orgSlug/index'
+import { Route as adminOrgIdKbIndexRouteImport } from './routes/(admin)/$orgId/kb/index'
 import { Route as adminOrgIdReleasesIndexRouteImport } from './routes/(admin)/$orgId/releases/index'
 import { Route as adminOrgIdReleasesReleaseSlugRouteImport } from './routes/(admin)/$orgId/releases/$releaseSlug'
 import { Route as adminOrgIdTasksIndexRouteImport } from './routes/(admin)/$orgId/tasks/index'
@@ -58,6 +60,7 @@ import { Route as OrgsOrgSlugActivityIndexRouteImport } from './routes/orgs/$org
 import { Route as OrgsOrgSlugNewIndexRouteImport } from './routes/orgs/$orgSlug/new/index'
 import { Route as OrgsOrgSlugReleasesIndexRouteImport } from './routes/orgs/$orgSlug/releases/index'
 import { Route as OrgsOrgSlugRoadmapIndexRouteImport } from './routes/orgs/$orgSlug/roadmap/index'
+import { Route as adminOrgIdKbCollectionIdArticleIdRouteImport } from './routes/(admin)/$orgId/kb/$collectionId/$articleId'
 import { Route as adminOrgIdTasksTaskShortIdIndexRouteImport } from './routes/(admin)/$orgId/tasks/$taskShortId/index'
 import { Route as adminSettingsOrgOrgIdIndexRouteImport } from './routes/(admin)/settings/org/$orgId/index'
 import { Route as OrgsOrgSlugReleasesReleaseSlugIndexRouteImport } from './routes/orgs/$orgSlug/releases/$releaseSlug/index'
@@ -65,6 +68,7 @@ import { Route as adminSettingsOrgOrgIdAiIndexRouteImport } from './routes/(admi
 import { Route as adminSettingsOrgOrgIdBillingIndexRouteImport } from './routes/(admin)/settings/org/$orgId/billing/index'
 import { Route as adminSettingsOrgOrgIdCategoriesIndexRouteImport } from './routes/(admin)/settings/org/$orgId/categories/index'
 import { Route as adminSettingsOrgOrgIdConnectionsIndexRouteImport } from './routes/(admin)/settings/org/$orgId/connections/index'
+import { Route as adminSettingsOrgOrgIdKnowledgeBaseIndexRouteImport } from './routes/(admin)/settings/org/$orgId/knowledge-base/index'
 import { Route as adminSettingsOrgOrgIdLabelsIndexRouteImport } from './routes/(admin)/settings/org/$orgId/labels/index'
 import { Route as adminSettingsOrgOrgIdMembersIndexRouteImport } from './routes/(admin)/settings/org/$orgId/members/index'
 import { Route as adminSettingsOrgOrgIdTeamsIndexRouteImport } from './routes/(admin)/settings/org/$orgId/teams/index'
@@ -189,6 +193,11 @@ const adminOrgIdIndexRoute = adminOrgIdIndexRouteImport.update({
   path: '/',
   getParentRoute: () => adminOrgIdRouteRoute,
 } as any)
+const adminOrgIdKbRouteRoute = adminOrgIdKbRouteRouteImport.update({
+  id: '/kb',
+  path: '/kb',
+  getParentRoute: () => adminOrgIdRouteRoute,
+} as any)
 const adminOrgIdTasksRouteRoute = adminOrgIdTasksRouteRouteImport.update({
   id: '/tasks',
   path: '/tasks',
@@ -239,6 +248,11 @@ const OrgsOrgSlugIndexRoute = OrgsOrgSlugIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => OrgsOrgSlugRouteRoute,
+} as any)
+const adminOrgIdKbIndexRoute = adminOrgIdKbIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => adminOrgIdKbRouteRoute,
 } as any)
 const adminOrgIdReleasesIndexRoute = adminOrgIdReleasesIndexRouteImport.update({
   id: '/releases/',
@@ -330,6 +344,12 @@ const OrgsOrgSlugRoadmapIndexRoute = OrgsOrgSlugRoadmapIndexRouteImport.update({
   path: '/roadmap/',
   getParentRoute: () => OrgsOrgSlugRouteRoute,
 } as any)
+const adminOrgIdKbCollectionIdArticleIdRoute =
+  adminOrgIdKbCollectionIdArticleIdRouteImport.update({
+    id: '/$collectionId/$articleId',
+    path: '/$collectionId/$articleId',
+    getParentRoute: () => adminOrgIdKbRouteRoute,
+  } as any)
 const adminOrgIdTasksTaskShortIdIndexRoute =
   adminOrgIdTasksTaskShortIdIndexRouteImport.update({
     id: '/',
@@ -370,6 +390,12 @@ const adminSettingsOrgOrgIdConnectionsIndexRoute =
   adminSettingsOrgOrgIdConnectionsIndexRouteImport.update({
     id: '/connections/',
     path: '/connections/',
+    getParentRoute: () => adminSettingsOrgOrgIdRouteRoute,
+  } as any)
+const adminSettingsOrgOrgIdKnowledgeBaseIndexRoute =
+  adminSettingsOrgOrgIdKnowledgeBaseIndexRouteImport.update({
+    id: '/knowledge-base/',
+    path: '/knowledge-base/',
     getParentRoute: () => adminSettingsOrgOrgIdRouteRoute,
   } as any)
 const adminSettingsOrgOrgIdLabelsIndexRoute =
@@ -449,6 +475,7 @@ export interface FileRoutesByFullPath {
   '/auth/reauth': typeof AuthReauthRoute
   '/auth/signup': typeof AuthSignupRoute
   '/': typeof adminIndexRoute
+  '/$orgId/kb': typeof adminOrgIdKbRouteRouteWithChildren
   '/$orgId/tasks': typeof adminOrgIdTasksRouteRouteWithChildren
   '/settings/connections': typeof adminSettingsConnectionsRouteRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -465,6 +492,7 @@ export interface FileRoutesByFullPath {
   '/$orgId/releases/$releaseSlug': typeof adminOrgIdReleasesReleaseSlugRoute
   '/console/organizations/$orgId': typeof adminConsoleOrganizationsOrgIdRoute
   '/console/users/$userId': typeof adminConsoleUsersUserIdRoute
+  '/$orgId/kb/': typeof adminOrgIdKbIndexRoute
   '/$orgId/releases/': typeof adminOrgIdReleasesIndexRoute
   '/$orgId/tasks/': typeof adminOrgIdTasksIndexRoute
   '/console/connections/': typeof adminConsoleConnectionsIndexRoute
@@ -476,6 +504,7 @@ export interface FileRoutesByFullPath {
   '/orgs/$orgSlug/new/': typeof OrgsOrgSlugNewIndexRoute
   '/orgs/$orgSlug/releases/': typeof OrgsOrgSlugReleasesIndexRoute
   '/orgs/$orgSlug/roadmap/': typeof OrgsOrgSlugRoadmapIndexRoute
+  '/$orgId/kb/$collectionId/$articleId': typeof adminOrgIdKbCollectionIdArticleIdRoute
   '/$orgId/tasks/$taskShortId/': typeof adminOrgIdTasksTaskShortIdIndexRoute
   '/settings/org/$orgId/': typeof adminSettingsOrgOrgIdIndexRoute
   '/orgs/$orgSlug/releases/$releaseSlug/': typeof OrgsOrgSlugReleasesReleaseSlugIndexRoute
@@ -484,6 +513,7 @@ export interface FileRoutesByFullPath {
   '/settings/org/$orgId/billing/': typeof adminSettingsOrgOrgIdBillingIndexRoute
   '/settings/org/$orgId/categories/': typeof adminSettingsOrgOrgIdCategoriesIndexRoute
   '/settings/org/$orgId/connections/': typeof adminSettingsOrgOrgIdConnectionsIndexRoute
+  '/settings/org/$orgId/knowledge-base/': typeof adminSettingsOrgOrgIdKnowledgeBaseIndexRoute
   '/settings/org/$orgId/labels/': typeof adminSettingsOrgOrgIdLabelsIndexRoute
   '/settings/org/$orgId/members/': typeof adminSettingsOrgOrgIdMembersIndexRoute
   '/settings/org/$orgId/teams/': typeof adminSettingsOrgOrgIdTeamsIndexRoute
@@ -521,6 +551,7 @@ export interface FileRoutesByTo {
   '/$orgId/releases/$releaseSlug': typeof adminOrgIdReleasesReleaseSlugRoute
   '/console/organizations/$orgId': typeof adminConsoleOrganizationsOrgIdRoute
   '/console/users/$userId': typeof adminConsoleUsersUserIdRoute
+  '/$orgId/kb': typeof adminOrgIdKbIndexRoute
   '/$orgId/releases': typeof adminOrgIdReleasesIndexRoute
   '/$orgId/tasks': typeof adminOrgIdTasksIndexRoute
   '/console/connections': typeof adminConsoleConnectionsIndexRoute
@@ -532,6 +563,7 @@ export interface FileRoutesByTo {
   '/orgs/$orgSlug/new': typeof OrgsOrgSlugNewIndexRoute
   '/orgs/$orgSlug/releases': typeof OrgsOrgSlugReleasesIndexRoute
   '/orgs/$orgSlug/roadmap': typeof OrgsOrgSlugRoadmapIndexRoute
+  '/$orgId/kb/$collectionId/$articleId': typeof adminOrgIdKbCollectionIdArticleIdRoute
   '/$orgId/tasks/$taskShortId': typeof adminOrgIdTasksTaskShortIdIndexRoute
   '/settings/org/$orgId': typeof adminSettingsOrgOrgIdIndexRoute
   '/orgs/$orgSlug/releases/$releaseSlug': typeof OrgsOrgSlugReleasesReleaseSlugIndexRoute
@@ -540,6 +572,7 @@ export interface FileRoutesByTo {
   '/settings/org/$orgId/billing': typeof adminSettingsOrgOrgIdBillingIndexRoute
   '/settings/org/$orgId/categories': typeof adminSettingsOrgOrgIdCategoriesIndexRoute
   '/settings/org/$orgId/connections': typeof adminSettingsOrgOrgIdConnectionsIndexRoute
+  '/settings/org/$orgId/knowledge-base': typeof adminSettingsOrgOrgIdKnowledgeBaseIndexRoute
   '/settings/org/$orgId/labels': typeof adminSettingsOrgOrgIdLabelsIndexRoute
   '/settings/org/$orgId/members': typeof adminSettingsOrgOrgIdMembersIndexRoute
   '/settings/org/$orgId/teams': typeof adminSettingsOrgOrgIdTeamsIndexRoute
@@ -573,6 +606,7 @@ export interface FileRoutesById {
   '/auth/reauth': typeof AuthReauthRoute
   '/auth/signup': typeof AuthSignupRoute
   '/(admin)/': typeof adminIndexRoute
+  '/(admin)/$orgId/kb': typeof adminOrgIdKbRouteRouteWithChildren
   '/(admin)/$orgId/tasks': typeof adminOrgIdTasksRouteRouteWithChildren
   '/(admin)/settings/connections': typeof adminSettingsConnectionsRouteRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -589,6 +623,7 @@ export interface FileRoutesById {
   '/(admin)/$orgId/releases/$releaseSlug': typeof adminOrgIdReleasesReleaseSlugRoute
   '/(admin)/console/organizations/$orgId': typeof adminConsoleOrganizationsOrgIdRoute
   '/(admin)/console/users/$userId': typeof adminConsoleUsersUserIdRoute
+  '/(admin)/$orgId/kb/': typeof adminOrgIdKbIndexRoute
   '/(admin)/$orgId/releases/': typeof adminOrgIdReleasesIndexRoute
   '/(admin)/$orgId/tasks/': typeof adminOrgIdTasksIndexRoute
   '/(admin)/console/connections/': typeof adminConsoleConnectionsIndexRoute
@@ -600,6 +635,7 @@ export interface FileRoutesById {
   '/orgs/$orgSlug/new/': typeof OrgsOrgSlugNewIndexRoute
   '/orgs/$orgSlug/releases/': typeof OrgsOrgSlugReleasesIndexRoute
   '/orgs/$orgSlug/roadmap/': typeof OrgsOrgSlugRoadmapIndexRoute
+  '/(admin)/$orgId/kb/$collectionId/$articleId': typeof adminOrgIdKbCollectionIdArticleIdRoute
   '/(admin)/$orgId/tasks/$taskShortId/': typeof adminOrgIdTasksTaskShortIdIndexRoute
   '/(admin)/settings/org/$orgId/': typeof adminSettingsOrgOrgIdIndexRoute
   '/orgs/$orgSlug/releases/$releaseSlug/': typeof OrgsOrgSlugReleasesReleaseSlugIndexRoute
@@ -608,6 +644,7 @@ export interface FileRoutesById {
   '/(admin)/settings/org/$orgId/billing/': typeof adminSettingsOrgOrgIdBillingIndexRoute
   '/(admin)/settings/org/$orgId/categories/': typeof adminSettingsOrgOrgIdCategoriesIndexRoute
   '/(admin)/settings/org/$orgId/connections/': typeof adminSettingsOrgOrgIdConnectionsIndexRoute
+  '/(admin)/settings/org/$orgId/knowledge-base/': typeof adminSettingsOrgOrgIdKnowledgeBaseIndexRoute
   '/(admin)/settings/org/$orgId/labels/': typeof adminSettingsOrgOrgIdLabelsIndexRoute
   '/(admin)/settings/org/$orgId/members/': typeof adminSettingsOrgOrgIdMembersIndexRoute
   '/(admin)/settings/org/$orgId/teams/': typeof adminSettingsOrgOrgIdTeamsIndexRoute
@@ -641,6 +678,7 @@ export interface FileRouteTypes {
     | '/auth/reauth'
     | '/auth/signup'
     | '/'
+    | '/$orgId/kb'
     | '/$orgId/tasks'
     | '/settings/connections'
     | '/api/auth/$'
@@ -657,6 +695,7 @@ export interface FileRouteTypes {
     | '/$orgId/releases/$releaseSlug'
     | '/console/organizations/$orgId'
     | '/console/users/$userId'
+    | '/$orgId/kb/'
     | '/$orgId/releases/'
     | '/$orgId/tasks/'
     | '/console/connections/'
@@ -668,6 +707,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgSlug/new/'
     | '/orgs/$orgSlug/releases/'
     | '/orgs/$orgSlug/roadmap/'
+    | '/$orgId/kb/$collectionId/$articleId'
     | '/$orgId/tasks/$taskShortId/'
     | '/settings/org/$orgId/'
     | '/orgs/$orgSlug/releases/$releaseSlug/'
@@ -676,6 +716,7 @@ export interface FileRouteTypes {
     | '/settings/org/$orgId/billing/'
     | '/settings/org/$orgId/categories/'
     | '/settings/org/$orgId/connections/'
+    | '/settings/org/$orgId/knowledge-base/'
     | '/settings/org/$orgId/labels/'
     | '/settings/org/$orgId/members/'
     | '/settings/org/$orgId/teams/'
@@ -713,6 +754,7 @@ export interface FileRouteTypes {
     | '/$orgId/releases/$releaseSlug'
     | '/console/organizations/$orgId'
     | '/console/users/$userId'
+    | '/$orgId/kb'
     | '/$orgId/releases'
     | '/$orgId/tasks'
     | '/console/connections'
@@ -724,6 +766,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgSlug/new'
     | '/orgs/$orgSlug/releases'
     | '/orgs/$orgSlug/roadmap'
+    | '/$orgId/kb/$collectionId/$articleId'
     | '/$orgId/tasks/$taskShortId'
     | '/settings/org/$orgId'
     | '/orgs/$orgSlug/releases/$releaseSlug'
@@ -732,6 +775,7 @@ export interface FileRouteTypes {
     | '/settings/org/$orgId/billing'
     | '/settings/org/$orgId/categories'
     | '/settings/org/$orgId/connections'
+    | '/settings/org/$orgId/knowledge-base'
     | '/settings/org/$orgId/labels'
     | '/settings/org/$orgId/members'
     | '/settings/org/$orgId/teams'
@@ -764,6 +808,7 @@ export interface FileRouteTypes {
     | '/auth/reauth'
     | '/auth/signup'
     | '/(admin)/'
+    | '/(admin)/$orgId/kb'
     | '/(admin)/$orgId/tasks'
     | '/(admin)/settings/connections'
     | '/api/auth/$'
@@ -780,6 +825,7 @@ export interface FileRouteTypes {
     | '/(admin)/$orgId/releases/$releaseSlug'
     | '/(admin)/console/organizations/$orgId'
     | '/(admin)/console/users/$userId'
+    | '/(admin)/$orgId/kb/'
     | '/(admin)/$orgId/releases/'
     | '/(admin)/$orgId/tasks/'
     | '/(admin)/console/connections/'
@@ -791,6 +837,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgSlug/new/'
     | '/orgs/$orgSlug/releases/'
     | '/orgs/$orgSlug/roadmap/'
+    | '/(admin)/$orgId/kb/$collectionId/$articleId'
     | '/(admin)/$orgId/tasks/$taskShortId/'
     | '/(admin)/settings/org/$orgId/'
     | '/orgs/$orgSlug/releases/$releaseSlug/'
@@ -799,6 +846,7 @@ export interface FileRouteTypes {
     | '/(admin)/settings/org/$orgId/billing/'
     | '/(admin)/settings/org/$orgId/categories/'
     | '/(admin)/settings/org/$orgId/connections/'
+    | '/(admin)/settings/org/$orgId/knowledge-base/'
     | '/(admin)/settings/org/$orgId/labels/'
     | '/(admin)/settings/org/$orgId/members/'
     | '/(admin)/settings/org/$orgId/teams/'
@@ -993,6 +1041,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof adminOrgIdIndexRouteImport
       parentRoute: typeof adminOrgIdRouteRoute
     }
+    '/(admin)/$orgId/kb': {
+      id: '/(admin)/$orgId/kb'
+      path: '/kb'
+      fullPath: '/$orgId/kb'
+      preLoaderRoute: typeof adminOrgIdKbRouteRouteImport
+      parentRoute: typeof adminOrgIdRouteRoute
+    }
     '/(admin)/$orgId/tasks': {
       id: '/(admin)/$orgId/tasks'
       path: '/tasks'
@@ -1062,6 +1117,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/orgs/$orgSlug/'
       preLoaderRoute: typeof OrgsOrgSlugIndexRouteImport
       parentRoute: typeof OrgsOrgSlugRouteRoute
+    }
+    '/(admin)/$orgId/kb/': {
+      id: '/(admin)/$orgId/kb/'
+      path: '/'
+      fullPath: '/$orgId/kb/'
+      preLoaderRoute: typeof adminOrgIdKbIndexRouteImport
+      parentRoute: typeof adminOrgIdKbRouteRoute
     }
     '/(admin)/$orgId/releases/': {
       id: '/(admin)/$orgId/releases/'
@@ -1175,6 +1237,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgsOrgSlugRoadmapIndexRouteImport
       parentRoute: typeof OrgsOrgSlugRouteRoute
     }
+    '/(admin)/$orgId/kb/$collectionId/$articleId': {
+      id: '/(admin)/$orgId/kb/$collectionId/$articleId'
+      path: '/$collectionId/$articleId'
+      fullPath: '/$orgId/kb/$collectionId/$articleId'
+      preLoaderRoute: typeof adminOrgIdKbCollectionIdArticleIdRouteImport
+      parentRoute: typeof adminOrgIdKbRouteRoute
+    }
     '/(admin)/$orgId/tasks/$taskShortId/': {
       id: '/(admin)/$orgId/tasks/$taskShortId/'
       path: '/'
@@ -1222,6 +1291,13 @@ declare module '@tanstack/react-router' {
       path: '/connections'
       fullPath: '/settings/org/$orgId/connections/'
       preLoaderRoute: typeof adminSettingsOrgOrgIdConnectionsIndexRouteImport
+      parentRoute: typeof adminSettingsOrgOrgIdRouteRoute
+    }
+    '/(admin)/settings/org/$orgId/knowledge-base/': {
+      id: '/(admin)/settings/org/$orgId/knowledge-base/'
+      path: '/knowledge-base'
+      fullPath: '/settings/org/$orgId/knowledge-base/'
+      preLoaderRoute: typeof adminSettingsOrgOrgIdKnowledgeBaseIndexRouteImport
       parentRoute: typeof adminSettingsOrgOrgIdRouteRoute
     }
     '/(admin)/settings/org/$orgId/labels/': {
@@ -1290,6 +1366,20 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface adminOrgIdKbRouteRouteChildren {
+  adminOrgIdKbIndexRoute: typeof adminOrgIdKbIndexRoute
+  adminOrgIdKbCollectionIdArticleIdRoute: typeof adminOrgIdKbCollectionIdArticleIdRoute
+}
+
+const adminOrgIdKbRouteRouteChildren: adminOrgIdKbRouteRouteChildren = {
+  adminOrgIdKbIndexRoute: adminOrgIdKbIndexRoute,
+  adminOrgIdKbCollectionIdArticleIdRoute:
+    adminOrgIdKbCollectionIdArticleIdRoute,
+}
+
+const adminOrgIdKbRouteRouteWithChildren =
+  adminOrgIdKbRouteRoute._addFileChildren(adminOrgIdKbRouteRouteChildren)
+
 interface adminOrgIdTasksTaskShortIdRouteRouteChildren {
   adminOrgIdTasksTaskShortIdIndexRoute: typeof adminOrgIdTasksTaskShortIdIndexRoute
 }
@@ -1319,6 +1409,7 @@ const adminOrgIdTasksRouteRouteWithChildren =
   adminOrgIdTasksRouteRoute._addFileChildren(adminOrgIdTasksRouteRouteChildren)
 
 interface adminOrgIdRouteRouteChildren {
+  adminOrgIdKbRouteRoute: typeof adminOrgIdKbRouteRouteWithChildren
   adminOrgIdTasksRouteRoute: typeof adminOrgIdTasksRouteRouteWithChildren
   adminOrgIdIndexRoute: typeof adminOrgIdIndexRoute
   adminOrgIdReleasesReleaseSlugRoute: typeof adminOrgIdReleasesReleaseSlugRoute
@@ -1326,6 +1417,7 @@ interface adminOrgIdRouteRouteChildren {
 }
 
 const adminOrgIdRouteRouteChildren: adminOrgIdRouteRouteChildren = {
+  adminOrgIdKbRouteRoute: adminOrgIdKbRouteRouteWithChildren,
   adminOrgIdTasksRouteRoute: adminOrgIdTasksRouteRouteWithChildren,
   adminOrgIdIndexRoute: adminOrgIdIndexRoute,
   adminOrgIdReleasesReleaseSlugRoute: adminOrgIdReleasesReleaseSlugRoute,
@@ -1393,6 +1485,7 @@ interface adminSettingsOrgOrgIdRouteRouteChildren {
   adminSettingsOrgOrgIdBillingIndexRoute: typeof adminSettingsOrgOrgIdBillingIndexRoute
   adminSettingsOrgOrgIdCategoriesIndexRoute: typeof adminSettingsOrgOrgIdCategoriesIndexRoute
   adminSettingsOrgOrgIdConnectionsIndexRoute: typeof adminSettingsOrgOrgIdConnectionsIndexRoute
+  adminSettingsOrgOrgIdKnowledgeBaseIndexRoute: typeof adminSettingsOrgOrgIdKnowledgeBaseIndexRoute
   adminSettingsOrgOrgIdLabelsIndexRoute: typeof adminSettingsOrgOrgIdLabelsIndexRoute
   adminSettingsOrgOrgIdMembersIndexRoute: typeof adminSettingsOrgOrgIdMembersIndexRoute
   adminSettingsOrgOrgIdTeamsIndexRoute: typeof adminSettingsOrgOrgIdTeamsIndexRoute
@@ -1414,6 +1507,8 @@ const adminSettingsOrgOrgIdRouteRouteChildren: adminSettingsOrgOrgIdRouteRouteCh
       adminSettingsOrgOrgIdCategoriesIndexRoute,
     adminSettingsOrgOrgIdConnectionsIndexRoute:
       adminSettingsOrgOrgIdConnectionsIndexRoute,
+    adminSettingsOrgOrgIdKnowledgeBaseIndexRoute:
+      adminSettingsOrgOrgIdKnowledgeBaseIndexRoute,
     adminSettingsOrgOrgIdLabelsIndexRoute:
       adminSettingsOrgOrgIdLabelsIndexRoute,
     adminSettingsOrgOrgIdMembersIndexRoute:

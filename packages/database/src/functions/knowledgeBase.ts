@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, notExists, type SQL, sql } from "drizzle-orm";
 import type { NodeJSON } from "../../schema";
 import { db, schema } from "..";
 
@@ -168,6 +168,182 @@ export async function listKbArticles(
 	return rows.map((r) => ({ ...r.article, collection: r.collection }));
 }
 
+/** An article as the admin list shows it (SAY-120): no content, plus tags, author and the unpublished-changes flag. */
+export type KbAdminArticle = Omit<schema.kbArticleType, "publishedContent"> & {
+	tags: Pick<schema.kbTagType, "id" | "name" | "color" | "visible">[];
+	author: { id: string; name: string; displayName: string | null; image: string | null } | null;
+	draftUpdatedAt: Date | null;
+	/** Published, and the draft has been saved since. */
+	hasUnpublishedChanges: boolean;
+	/** Readers' "Was this helpful?" votes (SAY-128). */
+	votes: { up: number; down: number };
+};
+
+type KbVoteCounts = KbAdminArticle["votes"];
+
+/** Up and down vote counts per article, for the given articles or the whole organization. */
+async function getKbVoteCountsByArticle(orgId: string, articleIds?: string[]) {
+	const rows = await db
+		.select({
+			articleId: schema.kbArticleFeedback.articleId,
+			up: sql<number>`count(*) filter (where ${schema.kbArticleFeedback.direction} = 'up')::int`,
+			down: sql<number>`count(*) filter (where ${schema.kbArticleFeedback.direction} = 'down')::int`,
+		})
+		.from(schema.kbArticleFeedback)
+		.where(
+			and(
+				eq(schema.kbArticleFeedback.organizationId, orgId),
+				articleIds ? inArray(schema.kbArticleFeedback.articleId, articleIds) : undefined
+			)
+		)
+		.groupBy(schema.kbArticleFeedback.articleId);
+	return new Map<string, KbVoteCounts>(rows.map((r) => [r.articleId, { up: r.up, down: r.down }]));
+}
+
+const NO_VOTES: KbVoteCounts = { up: 0, down: 0 };
+
+const adminArticleQuery = {
+	columns: { publishedContent: false },
+	with: {
+		tags: { with: { tag: { columns: { id: true, name: true, color: true, visible: true } } } },
+		author: { columns: { id: true, name: true, displayName: true, image: true } },
+		draft: { columns: { updatedAt: true } },
+	},
+} as const;
+
+function toAdminArticle(
+	row: NonNullable<Awaited<ReturnType<typeof db.query.kbArticle.findFirst<typeof adminArticleQuery>>>>,
+	votes: Map<string, KbVoteCounts>
+): KbAdminArticle {
+	const { tags, draft, author, ...article } = row;
+	const draftUpdatedAt = draft?.updatedAt ?? null;
+	return {
+		...article,
+		tags: tags.map((t) => t.tag),
+		author: author ?? null,
+		draftUpdatedAt,
+		hasUnpublishedChanges: !!(article.publishedAt && draftUpdatedAt && draftUpdatedAt > article.publishedAt),
+		votes: votes.get(article.id) ?? NO_VOTES,
+	};
+}
+
+/** Every article in the organization for the admin list, ordered by collection position then article position. */
+export async function listKbArticlesForAdmin(orgId: string): Promise<KbAdminArticle[]> {
+	const rows = await db.query.kbArticle.findMany({
+		...adminArticleQuery,
+		where: eq(schema.kbArticle.organizationId, orgId),
+		orderBy: [asc(schema.kbArticle.position), asc(schema.kbArticle.createdAt)],
+	});
+	const votes = await getKbVoteCountsByArticle(orgId);
+	return rows.map((row) => toAdminArticle(row, votes));
+}
+
+/** One article in the admin list shape, or null. */
+export async function getKbAdminArticle(orgId: string, articleId: string): Promise<KbAdminArticle | null> {
+	const row = await db.query.kbArticle.findFirst({
+		...adminArticleQuery,
+		where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)),
+	});
+	if (!row) return null;
+	return toAdminArticle(row, await getKbVoteCountsByArticle(orgId, [articleId]));
+}
+
+/** Admin list rows for the given articles, in the order given (ids not in the organization are skipped). */
+export async function getKbAdminArticles(orgId: string, articleIds: string[]): Promise<KbAdminArticle[]> {
+	if (!articleIds.length) return [];
+	const rows = await db.query.kbArticle.findMany({
+		...adminArticleQuery,
+		where: and(eq(schema.kbArticle.organizationId, orgId), inArray(schema.kbArticle.id, articleIds)),
+	});
+	const votes = await getKbVoteCountsByArticle(orgId, articleIds);
+	const byId = new Map(rows.map((r) => [r.id, toAdminArticle(r, votes)]));
+	return articleIds.flatMap((id) => byId.get(id) ?? []);
+}
+
+/**
+ * Sets collection positions to the order of `orderedIds` (0, 1, 2…). Ids must be exactly the organization's
+ * collections; returns false (and changes nothing) otherwise.
+ */
+export async function reorderKbCollections(orgId: string, orderedIds: string[]): Promise<boolean> {
+	return db.transaction(async (tx) => {
+		const existing = await tx.query.kbCollection.findMany({
+			where: eq(schema.kbCollection.organizationId, orgId),
+			columns: { id: true },
+		});
+		if (
+			!sameIdSet(
+				existing.map((c) => c.id),
+				orderedIds
+			)
+		)
+			return false;
+		for (const [position, id] of orderedIds.entries()) {
+			await tx.update(schema.kbCollection).set({ position }).where(eq(schema.kbCollection.id, id));
+		}
+		return true;
+	});
+}
+
+/**
+ * Sets article positions within a collection to the order of `orderedIds`. Ids must be exactly the collection's
+ * articles; returns false (and changes nothing) otherwise.
+ */
+export async function reorderKbArticles(orgId: string, collectionId: string, orderedIds: string[]): Promise<boolean> {
+	return db.transaction(async (tx) => {
+		const existing = await tx.query.kbArticle.findMany({
+			where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.collectionId, collectionId)),
+			columns: { id: true },
+		});
+		if (
+			!sameIdSet(
+				existing.map((a) => a.id),
+				orderedIds
+			)
+		)
+			return false;
+		for (const [position, id] of orderedIds.entries()) {
+			await tx.update(schema.kbArticle).set({ position }).where(eq(schema.kbArticle.id, id));
+		}
+		return true;
+	});
+}
+
+/** Next position at the end of the organization's collections, or of one collection's articles. */
+export async function nextKbPosition(orgId: string, collectionId?: string): Promise<number> {
+	const [row] = collectionId
+		? await db
+				.select({ max: sql<number | null>`max(${schema.kbArticle.position})` })
+				.from(schema.kbArticle)
+				.where(and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.collectionId, collectionId)))
+		: await db
+				.select({ max: sql<number | null>`max(${schema.kbCollection.position})` })
+				.from(schema.kbCollection)
+				.where(eq(schema.kbCollection.organizationId, orgId));
+	return row?.max == null ? 0 : row.max + 1;
+}
+
+/** Whether a slug is free for a new or renamed collection/article (excluding `exceptId`). */
+export async function isKbSlugTaken(
+	orgId: string,
+	kind: "collection" | "article",
+	slug: string,
+	exceptId?: string
+): Promise<boolean> {
+	const table = kind === "collection" ? schema.kbCollection : schema.kbArticle;
+	const rows = await db
+		.select({ id: table.id })
+		.from(table)
+		.where(and(eq(table.organizationId, orgId), eq(table.slug, slug)))
+		.limit(2);
+	return rows.some((r) => r.id !== exceptId);
+}
+
+function sameIdSet(a: string[], b: string[]): boolean {
+	if (a.length !== b.length || new Set(b).size !== b.length) return false;
+	const set = new Set(a);
+	return b.every((id) => set.has(id));
+}
+
 /** An article with its collection, tags and draft. For admin use; never serve the draft publicly. */
 export async function getKbArticle(orgId: string, articleId: string) {
 	return (
@@ -193,6 +369,8 @@ export async function getPublicKbArticleBySlug(orgId: string, slug: string) {
 }
 
 export async function createKbArticle(input: {
+	/** Set when the caller needs the id up front (e.g. a blank article whose slug is its id). */
+	id?: string;
 	organizationId: string;
 	collectionId: string;
 	title: string;
@@ -294,6 +472,37 @@ export async function deleteKbArticle(orgId: string, articleId: string): Promise
 	return deleted.length > 0;
 }
 
+/**
+ * Deletes an article its author created and then left without filling in: no title, never published, empty draft.
+ * Returns false (and deletes nothing) if any of that isn't true, so it's safe to call on every exit.
+ */
+export async function discardBlankKbArticle(orgId: string, articleId: string, userId: string): Promise<boolean> {
+	const deleted = await db
+		.delete(schema.kbArticle)
+		.where(
+			and(
+				eq(schema.kbArticle.organizationId, orgId),
+				eq(schema.kbArticle.id, articleId),
+				eq(schema.kbArticle.authorId, userId),
+				eq(schema.kbArticle.title, ""),
+				isNull(schema.kbArticle.publishedAt),
+				notExists(
+					db
+						.select({ id: schema.kbArticleDraft.articleId })
+						.from(schema.kbArticleDraft)
+						.where(
+							and(
+								eq(schema.kbArticleDraft.articleId, schema.kbArticle.id),
+								isNotNull(schema.kbArticleDraft.content)
+							)
+						)
+				)
+			)
+		)
+		.returning({ id: schema.kbArticle.id });
+	return deleted.length > 0;
+}
+
 // ─── Drafts, publishing and versions ─────────────────────────────────────────
 
 export type KbDraftSaveResult =
@@ -331,33 +540,148 @@ export async function saveKbArticleDraft(
 	return current ? { ok: false, reason: "conflict", draft: current } : { ok: false, reason: "not_found" };
 }
 
-/** Publishes the current draft: copies it to the article and records a new version. */
-export async function publishKbArticle(orgId: string, articleId: string, userId: string | null) {
+/**
+ * Changes the title of a published article in its draft, so it only goes live on the next publish. Doesn't move the
+ * draft's revision: the title saves on its own and mustn't make a content save in flight look like a conflict.
+ */
+export async function setKbArticleDraftTitle(orgId: string, articleId: string, title: string, userId: string | null) {
+	return db.transaction(async (tx) => {
+		const article = await tx.query.kbArticle.findFirst({
+			where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)),
+			columns: { title: true, publishedContent: true, publishedAt: true },
+			with: { draft: { columns: { content: true } } },
+		});
+		if (!article?.draft) return null;
+		const pending = title === article.title ? null : title;
+		const [draft] = await tx
+			.update(schema.kbArticleDraft)
+			.set({
+				title: pending,
+				updatedBy: userId,
+				updatedAt: draftUpdatedAt(article, { content: article.draft.content, title: pending }),
+			})
+			.where(eq(schema.kbArticleDraft.articleId, articleId))
+			.returning();
+		return draft ?? null;
+	});
+}
+
+/**
+ * When a draft that's just been written counts as changed: now, unless it's exactly what's live (same content, no
+ * pending title), in which case the published time, since `hasUnpublishedChanges` compares the two times.
+ */
+function draftUpdatedAt(
+	article: { publishedContent: NodeJSON | null; publishedAt: Date | null },
+	draft: { content: NodeJSON | null; title: string | null }
+): Date {
+	const matchesLive =
+		!!article.publishedAt &&
+		draft.title === null &&
+		JSON.stringify(draft.content) === JSON.stringify(article.publishedContent);
+	return matchesLive && article.publishedAt ? article.publishedAt : new Date();
+}
+
+/** The shared draft plus what's needed to compare it with the live article. Admin only. */
+export async function getKbArticleDraft(orgId: string, articleId: string) {
+	const article = await db.query.kbArticle.findFirst({
+		where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)),
+		columns: { id: true, publishedContent: true, publishedAt: true, publishedVersion: true },
+		with: { draft: true },
+	});
+	if (!article?.draft) return null;
+	return {
+		articleId: article.id,
+		content: article.draft.content,
+		/** A title change waiting to be published, or null. */
+		title: article.draft.title,
+		revision: article.draft.revision,
+		updatedBy: article.draft.updatedBy,
+		updatedAt: article.draft.updatedAt,
+		publishedContent: article.publishedContent,
+		publishedAt: article.publishedAt,
+		publishedVersion: article.publishedVersion,
+	};
+}
+
+export type KbArticleDraftView = NonNullable<Awaited<ReturnType<typeof getKbArticleDraft>>>;
+
+/**
+ * Throws away unpublished edits: the draft goes back to the published content. Returns null when the article has
+ * never been published (there's nothing to go back to).
+ */
+export async function discardKbArticleDraft(orgId: string, articleId: string, userId: string | null) {
+	return db.transaction(async (tx) => {
+		const article = await tx.query.kbArticle.findFirst({
+			where: and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)),
+			columns: { publishedContent: true, publishedAt: true },
+		});
+		if (!article?.publishedContent || !article.publishedAt) return null;
+		const [draft] = await tx
+			.update(schema.kbArticleDraft)
+			.set({
+				content: article.publishedContent,
+				title: null,
+				revision: sql`${schema.kbArticleDraft.revision} + 1`,
+				updatedBy: userId,
+				// The published time, not now: the draft is that version again, and `hasUnpublishedChanges`
+				// compares the two times.
+				updatedAt: article.publishedAt,
+			})
+			.where(eq(schema.kbArticleDraft.articleId, articleId))
+			.returning();
+		return draft ?? null;
+	});
+}
+
+/**
+ * Publishes the current draft: copies it to the article and records a new version. `expectedRevision` is the draft
+ * revision the publisher was looking at; if the draft has been saved since, nothing is published (`conflict`).
+ */
+export async function publishKbArticle(
+	orgId: string,
+	articleId: string,
+	userId: string | null,
+	expectedRevision: number
+): Promise<{ ok: true; article: schema.kbArticleType } | { ok: false; reason: "not_found" | "empty" | "conflict" }> {
 	return db.transaction(async (tx) => {
 		const [article] = await tx
 			.select()
 			.from(schema.kbArticle)
 			.where(and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)))
 			.for("update");
-		if (!article) return null;
+		if (!article) return { ok: false, reason: "not_found" };
 
 		const draft = await tx.query.kbArticleDraft.findFirst({ where: eq(schema.kbArticleDraft.articleId, articleId) });
-		if (!draft?.content) throw new Error("Cannot publish an empty draft");
+		if (!draft?.content) return { ok: false, reason: "empty" };
+		if (draft.revision !== expectedRevision) return { ok: false, reason: "conflict" };
 
 		const now = new Date();
 		const version = article.publishedVersion + 1;
+		const title = draft.title ?? article.title;
 		await tx.insert(schema.kbArticleVersion).values({
 			organizationId: orgId,
 			articleId,
 			version,
-			title: article.title,
+			title,
 			content: draft.content,
 			publishedBy: userId,
 			publishedAt: now,
 		});
+		if (title !== article.title) {
+			await tx.insert(schema.kbArticleChange).values({
+				organizationId: orgId,
+				articleId,
+				actorId: userId,
+				field: "title",
+				fromValue: article.title,
+				toValue: title,
+			});
+		}
+		await tx.update(schema.kbArticleDraft).set({ title: null }).where(eq(schema.kbArticleDraft.articleId, articleId));
 		const [row] = await tx
 			.update(schema.kbArticle)
 			.set({
+				title,
 				publishedContent: draft.content,
 				publishedAt: now,
 				publishedBy: userId,
@@ -366,28 +690,66 @@ export async function publishKbArticle(orgId: string, articleId: string, userId:
 			})
 			.where(eq(schema.kbArticle.id, articleId))
 			.returning();
+		return row ? { ok: true, article: row } : { ok: false, reason: "not_found" };
+	});
+}
+
+/**
+ * Takes an article off the public page. Its draft and version history are kept. A title waiting in the draft becomes
+ * the article's title, since with nothing live the title is edited directly again.
+ */
+export async function unpublishKbArticle(orgId: string, articleId: string) {
+	return db.transaction(async (tx) => {
+		const draft = await tx.query.kbArticleDraft.findFirst({
+			where: and(eq(schema.kbArticleDraft.organizationId, orgId), eq(schema.kbArticleDraft.articleId, articleId)),
+			columns: { title: true },
+		});
+		if (draft?.title) {
+			await tx
+				.update(schema.kbArticleDraft)
+				.set({ title: null })
+				.where(eq(schema.kbArticleDraft.articleId, articleId));
+		}
+		const [row] = await tx
+			.update(schema.kbArticle)
+			.set({
+				...(draft?.title ? { title: draft.title } : {}),
+				publishedContent: null,
+				publishedAt: null,
+				publishedBy: null,
+				updatedAt: new Date(),
+			})
+			.where(and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)))
+			.returning();
 		return row ?? null;
 	});
 }
 
-/** Takes an article off the public page. Its draft and version history are kept. */
-export async function unpublishKbArticle(orgId: string, articleId: string) {
-	const [row] = await db
-		.update(schema.kbArticle)
-		.set({ publishedContent: null, publishedAt: null, publishedBy: null, updatedAt: new Date() })
-		.where(and(eq(schema.kbArticle.organizationId, orgId), eq(schema.kbArticle.id, articleId)))
-		.returning();
-	return row ?? null;
-}
-
+/** Published versions, newest first, without their content (see `getKbArticleVersion`). */
 export async function listKbArticleVersions(orgId: string, articleId: string) {
 	return db.query.kbArticleVersion.findMany({
 		where: and(eq(schema.kbArticleVersion.organizationId, orgId), eq(schema.kbArticleVersion.articleId, articleId)),
+		columns: { content: false },
 		orderBy: desc(schema.kbArticleVersion.version),
 	});
 }
 
-/** Copies a published version's content into the draft. Nothing goes live until the draft is published again. */
+/** One published version, with its content. */
+export async function getKbArticleVersion(orgId: string, articleId: string, version: number) {
+	const row = await db.query.kbArticleVersion.findFirst({
+		where: and(
+			eq(schema.kbArticleVersion.organizationId, orgId),
+			eq(schema.kbArticleVersion.articleId, articleId),
+			eq(schema.kbArticleVersion.version, version)
+		),
+	});
+	return row ?? null;
+}
+
+/**
+ * Copies a published version's content and title into the draft. Nothing goes live until the draft is published
+ * again. Restoring the version that's live leaves the draft counting as unchanged.
+ */
 export async function restoreKbArticleVersion(
 	orgId: string,
 	articleId: string,
@@ -403,13 +765,20 @@ export async function restoreKbArticleVersion(
 			),
 		});
 		if (!snapshot) return null;
+		const article = await tx.query.kbArticle.findFirst({
+			where: eq(schema.kbArticle.id, articleId),
+			columns: { title: true, publishedContent: true, publishedAt: true },
+		});
+		if (!article) return null;
+		const title = snapshot.title === article.title ? null : snapshot.title;
 		const [draft] = await tx
 			.update(schema.kbArticleDraft)
 			.set({
 				content: snapshot.content,
+				title,
 				revision: sql`${schema.kbArticleDraft.revision} + 1`,
 				updatedBy: userId,
-				updatedAt: new Date(),
+				updatedAt: draftUpdatedAt(article, { content: snapshot.content, title }),
 			})
 			.where(eq(schema.kbArticleDraft.articleId, articleId))
 			.returning();
@@ -431,6 +800,61 @@ export async function listKbTags(orgId: string) {
 		where: eq(schema.kbTag.organizationId, orgId),
 		orderBy: asc(schema.kbTag.name),
 	});
+}
+
+type KbTagInput = Pick<schema.kbTagType, "name" | "color" | "visible">;
+
+/** Whether another tag in the org already has this name (names are unique per org). */
+export async function isKbTagNameTaken(orgId: string, name: string, exceptId?: string) {
+	const rows = await db.query.kbTag.findMany({
+		columns: { id: true },
+		where: and(eq(schema.kbTag.organizationId, orgId), eq(schema.kbTag.name, name)),
+	});
+	return rows.some((row) => row.id !== exceptId);
+}
+
+export async function createKbTag(orgId: string, input: KbTagInput) {
+	const [row] = await db
+		.insert(schema.kbTag)
+		.values({ organizationId: orgId, ...input })
+		.returning();
+	return row ?? null;
+}
+
+export async function updateKbTag(orgId: string, tagId: string, patch: Partial<KbTagInput>) {
+	const [row] = await db
+		.update(schema.kbTag)
+		.set(patch)
+		.where(and(eq(schema.kbTag.organizationId, orgId), eq(schema.kbTag.id, tagId)))
+		.returning();
+	return row ?? null;
+}
+
+/**
+ * Deletes a tag. It comes off every article (the join rows cascade); article content and drafts are untouched.
+ * Returns the ids of the articles that had it, so callers can refresh them.
+ */
+export async function deleteKbTag(orgId: string, tagId: string) {
+	return db.transaction(async (tx) => {
+		const tagged = await tx.query.kbArticleTag.findMany({
+			columns: { articleId: true },
+			where: and(eq(schema.kbArticleTag.organizationId, orgId), eq(schema.kbArticleTag.tagId, tagId)),
+		});
+		const deleted = await tx
+			.delete(schema.kbTag)
+			.where(and(eq(schema.kbTag.organizationId, orgId), eq(schema.kbTag.id, tagId)))
+			.returning({ id: schema.kbTag.id });
+		return deleted.length ? { articleIds: tagged.map((t) => t.articleId) } : null;
+	});
+}
+
+/** Ids of the articles that have this tag. */
+export async function listKbTagArticleIds(orgId: string, tagId: string) {
+	const rows = await db.query.kbArticleTag.findMany({
+		columns: { articleId: true },
+		where: and(eq(schema.kbArticleTag.organizationId, orgId), eq(schema.kbArticleTag.tagId, tagId)),
+	});
+	return rows.map((row) => row.articleId);
 }
 
 /** Replaces an article's tags, logging the change. Tags from other organizations are rejected. */
@@ -541,12 +965,25 @@ export async function upsertKbArticleFeedback(input: {
 	return row;
 }
 
-/** Members only: never expose feedback publicly. */
+/** Members only: never expose feedback publicly. Never returns the anonymous hash. */
 export async function listKbArticleFeedback(orgId: string, articleId: string) {
 	return db.query.kbArticleFeedback.findMany({
 		where: and(eq(schema.kbArticleFeedback.organizationId, orgId), eq(schema.kbArticleFeedback.articleId, articleId)),
+		columns: { anonHash: false },
+		with: { user: { columns: { id: true, name: true, displayName: true, image: true } } },
 		orderBy: desc(schema.kbArticleFeedback.createdAt),
 	});
+}
+
+export type KbArticleFeedbackItem = Awaited<ReturnType<typeof listKbArticleFeedback>>[number];
+
+/** Removes one vote and its message (moderation). Returns the article it was on, or null if it wasn't found. */
+export async function deleteKbArticleFeedback(orgId: string, feedbackId: string) {
+	const [row] = await db
+		.delete(schema.kbArticleFeedback)
+		.where(and(eq(schema.kbArticleFeedback.organizationId, orgId), eq(schema.kbArticleFeedback.id, feedbackId)))
+		.returning({ articleId: schema.kbArticleFeedback.articleId });
+	return row?.articleId ?? null;
 }
 
 export async function getKbArticleVoteCounts(articleId: string) {

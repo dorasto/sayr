@@ -4,8 +4,10 @@ import type { schema } from "@repo/database";
 export type TaskSortField = "priority" | "voteCount" | "createdAt" | "updatedAt" | "status";
 /** The release entity's sort fields (components/releases/release-board-entity.tsx). */
 export type ReleaseSortField = "targetDate" | "releasedAt" | "createdAt" | "name";
+/** The knowledge base article entity's sort fields (components/knowledge-base/board/article-board-entity.tsx). */
+export type ArticleSortField = "title" | "updatedAt" | "publishedAt";
 /** Any entity's sort field — what the view state's `sortBy` may hold. */
-export type BoardSortField = TaskSortField | ReleaseSortField;
+export type BoardSortField = TaskSortField | ReleaseSortField | ArticleSortField;
 export type TaskSortDirection = "asc" | "desc";
 
 /** One "Sort by" menu entry an entity offers. */

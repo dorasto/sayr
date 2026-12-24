@@ -105,6 +105,9 @@ export const kbArticleDraft = table("kb_article_draft", {
 		.notNull()
 		.references(() => organization.id, { onDelete: "cascade" }),
 	content: v.jsonb("content").$type<NodeJSON>(),
+	// A title change waiting to be published; null when it's the live title. Only used once the article has been
+	// published: before that nothing is live, so the article's own title is edited directly.
+	title: v.varchar("title", { length: 300 }),
 	revision: v.integer("revision").notNull().default(0),
 	updatedBy: v.text("updated_by").references(() => user.id, { onDelete: "set null" }),
 	updatedAt: v.timestamp("updated_at").$defaultFn(() => new Date()),
@@ -188,6 +191,8 @@ export const kbTag = table(
 			.references(() => organization.id, { onDelete: "cascade" }),
 		name: v.varchar("name", { length: 100 }).notNull(),
 		color: v.varchar("color").default("#cccccc"),
+		// Private tags are only shown to members: never on the public knowledge base or in the unauthenticated API.
+		visible: kbVisibleEnum("visible").default("public").notNull(),
 		createdAt: v.timestamp("created_at").$defaultFn(() => new Date()),
 	},
 	(t) => [v.unique("kb_tag_org_name_unique").on(t.organizationId, t.name)]

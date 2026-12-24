@@ -94,7 +94,12 @@ export type FilterField =
 	// Release-entity fields (see components/releases/board/release-board-entity.tsx).
 	| "lead"
 	| "target_date"
-	| "released_at";
+	| "released_at"
+	// Knowledge base article fields (see components/knowledge-base/board/article-board-entity.tsx).
+	| "collection"
+	| "tag"
+	| "visibility"
+	| "author";
 
 export interface DateRangeValue {
 	start: string;

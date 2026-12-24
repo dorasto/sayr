@@ -51,6 +51,8 @@ export type KbWriteAction =
 			nextVisibility?: KbVisibility;
 			targetCollectionVisibility?: KbVisibility;
 	  }
+	/** Creating or editing a tag. `nextVisibility` when the change sets visibility. */
+	| { type: "editTag"; visibility: KbVisibility; nextVisibility?: KbVisibility }
 	| { type: "delete" };
 
 export type KbWriteDenial =
@@ -104,6 +106,11 @@ export function checkKbWrite(
 						action.collectionVisibility === "private"
 					);
 				case "editCollection":
+					return (
+						action.visibility === "private" ||
+						action.nextVisibility === "private"
+					);
+				case "editTag":
 					return (
 						action.visibility === "private" ||
 						action.nextVisibility === "private"

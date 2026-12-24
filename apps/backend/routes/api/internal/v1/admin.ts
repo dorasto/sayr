@@ -8,6 +8,7 @@ import { Hono } from "hono";
 import { collectAndInsertSnapshots, emitEvent } from "@/clickhouse";
 import type { AppEnv } from "@/index";
 import { apiRouteAdminIntegrations } from "./integrations";
+import { apiRouteAdminKnowledgeBase } from "./knowledgeBase";
 import { apiRouteAdminNotification } from "./notification";
 import { apiRouteAdminOrganization } from "./organization";
 import { apiRouteAdminRelease } from "./release";
@@ -327,6 +328,9 @@ apiRouteAdmin.route("/organization", apiRouteAdminOrganization);
 
 // Release routes
 apiRouteAdmin.route("/release", apiRouteAdminRelease);
+
+// Knowledge base routes (SAY-120)
+apiRouteAdmin.route("/knowledge-base", apiRouteAdminKnowledgeBase);
 
 // User routes
 apiRouteAdmin.route("/user", apiRouteAdminUser);

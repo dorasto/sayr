@@ -148,6 +148,14 @@ const _orgSettingsNavigation: OrgSettingsNavEntry[] = [
 		matchType: "exact" as const,
 		aiOnly: true,
 	},
+	{
+		title: "Knowledge base",
+		slug: "knowledge-base",
+		icon: Icon.IconBook,
+		activeIcon: Icon.IconBookFilled,
+		activeClass: "",
+		matchType: "exact" as const,
+	},
 
 	{ label: "Customization" },
 	{

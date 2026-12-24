@@ -197,6 +197,7 @@ For small, row-level quick actions (a table row's settings gear) where a full si
 7. **Don't add another independently-scrollable wrapper anywhere inside a panel's content tree.** `PanelContent` already splits into a `shrink-0` header and its own `flex-1 overflow-y-auto` region specifically so the header stays pinned while only the content below it scrolls; `IndentDrawerContent`'s own outer container is deliberately `overflow-hidden`, not scrollable, to enforce that there's exactly one scroll region. A second one anywhere in between reintroduces the header-scrolls-away bug (or worse — see Gotchas).
 8. **Don't add `bg-card`/solid fill to content sitting next to a panel** unless you mean it — the established look for the tasks list is an unfilled bordered/margined region so group headers (`bg-muted`) stay the visual anchor; see `apps/start/src/components/pages/admin/orgid/tasks/index.tsx` for the pattern.
 9. **Anchored panels skip the drawer entirely** — don't try to combine `anchored: true` with `usePanel`'s `isOpen` for positioning logic, use `usePanelTrigger`.
+10. **Style panel content like the task and release panels.** Fields are a `flex flex-col gap-2` stack of borderless triggers (`bg-transparent p-1 h-auto w-fit`, icon + value, no chevron; `TaskFieldToolbar`/`ReleaseFieldToolbar` with `variant="sidebar"` are the references), with free text edited in a popover. No label column, no grid of form `Input`/`Select`s. Leave `width` at the 380px default unless the user asks otherwise.
 
 ## Gotchas
 
