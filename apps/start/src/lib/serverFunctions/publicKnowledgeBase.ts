@@ -1,8 +1,4 @@
-import {
-	getPublicKbArticleBySlug,
-	resolveKbSlugRedirect,
-	searchKbArticles,
-} from "@repo/database";
+import { getPublicKbArticleBySlug, resolveKbSlugRedirect, searchKbArticles } from "@repo/database";
 import { createServerFn } from "@tanstack/react-start";
 import type { NodeJSON } from "prosekit/core";
 import type { KbHeading } from "@/lib/portal/kb";
