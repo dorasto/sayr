@@ -65,7 +65,7 @@ Only what the admin side doesn't already have. All use admin tokens:
 | Piece | Use |
 |---|---|
 | `StatusChip` | Status pill for places **outside** a `BoardProvider` (Peek, post page, roadmap column headers, search). Built on the admin `StatusIcon` + `statusConfig` (`components/tasks/shared/config.tsx`) with the public label from `getPortalStatus`. Inside a board use `FieldStatus` instead |
-| `CategoryTag`, `LabelTag`, `ReleaseTag` | Read-only category / label / release references outside a board (inside one use `FieldCategory`/`FieldLabel`; `ReleaseTag` is still used on rows because public releases are summaries, not `releaseType` rows) |
+| `CategoryTag`, `ReleaseTag` | Read-only category / release references outside a board (inside one use `FieldCategory`; `ReleaseTag` is still used on rows because public releases are summaries, not `releaseType` rows). Labels and KB tags outside a board are drawn like `FieldLabel`: a secondary `Badge` (`h-5 px-1.5 text-[11px] font-medium`) around the board's `LabelBadge` (see `KbTagLink`) |
 | `Pill` | Byline pills: `variant` Author / Team / `gh` |
 | `VoteBox` | The upvote toggle (stops the click so it never opens a row). `size`: `chip` (status-pill sized, used top-right on board cards and in Peek), `sm`/`md` (stacked boxes, post page and similar posts). Outlined; voted = `primary` tint + border |
 | `OpenInAdminButton` | The members-only arrow icon ("Open in the admin app", new tab) for a post, release or article; pass the admin `path`, gate it with `useIsOrgMember`. Posts and releases put it in the panel header; KB articles, whose desktop panel has no header, put it on the first rail tile (`KbRailSection` `action`) |
