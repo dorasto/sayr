@@ -163,7 +163,8 @@ function ArticleRowMenu({ article }: { article: ArticleItem }) {
 							>
 								<IconArrowDown className="size-3.5" /> Move down
 							</DropdownMenuItem>
-							{otherCollections.length > 0 && (
+							{/* Moving a published article changes where readers find it: publishers only. */}
+							{otherCollections.length > 0 && (!article.publishedAt || access.canPublish) && (
 								<DropdownMenuSub>
 									<DropdownMenuSubTrigger>
 										<IconFolder className="size-3.5" /> Move to collection

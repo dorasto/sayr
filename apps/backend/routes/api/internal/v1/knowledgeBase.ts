@@ -61,7 +61,8 @@ import { traceOrgPermissionCheck } from "@/util";
  *  - collections (create, edit, reorder, delete, move their articles): knowledgeBase.manageCollections
  *  - articles (create, rename, move, reorder): knowledgeBase.editDrafts. Renaming a published article changes its
  *    draft; the new title goes live with the next publish.
- *  - article visibility: knowledgeBase.publishDrafts as well, since it changes what's public
+ *  - article visibility, and a published article's slug or collection: knowledgeBase.publishDrafts as well, since
+ *    they change what's public
  *  - deleting an article: knowledgeBase.manageCollections
  *  - tags (create, edit, delete): knowledgeBase.manageTags; setting an article's tags: knowledgeBase.editDrafts
  *  - drafts (read: any member; save, discard: knowledgeBase.editDrafts)
@@ -510,6 +511,17 @@ apiRouteAdminKnowledgeBase.patch("/article/update", async (c) => {
 		patch.collectionId = target.id;
 		patch.position = await nextKbPosition(orgId, target.id);
 		targetCollectionVisibility = target.visible;
+	}
+	// A published article's slug and collection change what readers see (its URL and where it's listed) straight
+	// away, so like visibility they need publish permission.
+	const changesLiveDetails =
+		(patch.slug !== undefined && patch.slug !== current.slug) || patch.collectionId !== undefined;
+	if (
+		current.publishedAt &&
+		changesLiveDetails &&
+		!(await traceOrgPermissionCheck(userId, orgId, "knowledgeBase.publishDrafts"))
+	) {
+		return c.json(denied("change a published article's slug or collection"), 401);
 	}
 
 	const blocked = await planCheck(orgId, {

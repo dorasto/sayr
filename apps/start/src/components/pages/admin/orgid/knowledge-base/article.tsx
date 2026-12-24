@@ -421,6 +421,9 @@ function ArticleDetailsPanel({ articleId }: { articleId: string }) {
 	const publishedBy = memberUser(article.publishedBy);
 	const visibility = getVisibilityOptions().find((option) => option.id === article.visible);
 	const collection = collections.find((c) => c.id === article.collectionId);
+	// Once published, the slug and collection change what readers see straight away, so they need publish permission
+	// (the server checks this too).
+	const canEditLiveDetails = editable && (!article.publishedAt || access.canPublish);
 	const privateBlocked = !access.check({
 		type: "editArticle",
 		visibility: article.visible,
@@ -480,7 +483,7 @@ function ArticleDetailsPanel({ articleId }: { articleId: string }) {
 						void actions.updateArticle(article.id, { collectionId: value });
 				}}
 			>
-				<ComboBoxTrigger disabled={!editable} className={FIELD_TRIGGER}>
+				<ComboBoxTrigger disabled={!canEditLiveDetails} className={FIELD_TRIGGER}>
 					<ComboBoxValue placeholder="Collection">
 						<div className="flex items-center gap-2">
 							<IconFolder className="h-4 w-4 text-muted-foreground" />
@@ -504,7 +507,7 @@ function ArticleDetailsPanel({ articleId }: { articleId: string }) {
 				</ComboBoxContent>
 			</ComboBox>
 
-			<SlugField article={article} editable={editable} />
+			<SlugField article={article} editable={canEditLiveDetails} />
 
 			<KbArticleTags
 				article={article}
