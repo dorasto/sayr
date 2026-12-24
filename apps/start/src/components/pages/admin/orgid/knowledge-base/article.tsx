@@ -358,11 +358,14 @@ function ArticleStatusRow({ article }: { article: ArticleItem }) {
  * one confirm. Like WordPress's pre-publish sidebar.
  */
 function ArticleReviewPanel({ articleId }: { articleId: string }) {
-	const { items, collections } = useKnowledgeBaseContext();
+	const { organization, items, collections } = useKnowledgeBaseContext();
 	const { view, setView, isPublished, publishing, confirmPublish } = useArticleView();
 	const { run } = useViewAction();
+	const draftQuery = useKbDraftQuery(organization.id, articleId);
 	const article = items.find((item) => item.id === articleId) ?? null;
 	if (!article) return null;
+	// A title change waiting in the draft: the diff only covers the text, so say it here.
+	const newTitle = isPublished ? draftQuery.data?.title : null;
 	const next = isPublished ? (article.publishedVersion ?? 0) + 1 : 1;
 	const visibility = getVisibilityOptions().find((option) => option.id === article.visible);
 	const collection = collections.find((c) => c.id === article.collectionId);
@@ -372,6 +375,13 @@ function ArticleReviewPanel({ articleId }: { articleId: string }) {
 			<p className="p-1 text-xs text-muted-foreground">
 				{isPublished ? `The highlighted changes go live as version ${next}.` : "This goes live as version 1."}
 			</p>
+			{newTitle && newTitle !== article.title && (
+				<span className={cn(FIELD_ROW, "max-w-full")}>
+					<IconPencil className="h-4 w-4 shrink-0 text-muted-foreground" />
+					<span className="shrink-0 text-muted-foreground">Renamed to</span>
+					<span className="truncate">{newTitle}</span>
+				</span>
+			)}
 			<span className={FIELD_ROW}>
 				{visibility?.icon}
 				{visibility?.label}
