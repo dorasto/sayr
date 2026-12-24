@@ -56,7 +56,7 @@ interface ReleasesChangelogProps {
 export function ReleasesChangelog({ orgSlug }: ReleasesChangelogProps) {
 	const { setPanelContent } = usePage();
 	const panel = usePanel(CHANGELOG_PANEL_ID);
-	const { modal } = usePanelViewportDefaults(CHANGELOG_PANEL_ID);
+	const { modal, defaultOpen } = usePanelViewportDefaults(CHANGELOG_PANEL_ID);
 
 	const planned = useQuery({
 		queryKey: ["public-releases", orgSlug, "planned"],
@@ -97,7 +97,7 @@ export function ReleasesChangelog({ orgSlug }: ReleasesChangelogProps) {
 		setPanelContent(CHANGELOG_PANEL_ID, panelContent);
 	}, [panel.isRegistered, setPanelContent, panelContent]);
 
-	const panels = useMemo(() => ({ right: { ...CHANGELOG_PANEL, modal } }), [modal]);
+	const panels = useMemo(() => ({ right: { ...CHANGELOG_PANEL, modal, defaultOpen } }), [modal, defaultOpen]);
 
 	return (
 		<Page panels={panels}>
