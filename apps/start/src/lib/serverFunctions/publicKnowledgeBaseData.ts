@@ -5,7 +5,7 @@ import {
 	listKbCollections,
 	listPublicKbArticleTags,
 } from "@repo/database";
-import { buildExcerpt } from "@/lib/portal/excerpt";
+import { buildExcerpt } from "@repo/util";
 
 /*
  * Public knowledge base data (SAY-126), for server code only: the server functions in `publicKnowledgeBase.ts` and the

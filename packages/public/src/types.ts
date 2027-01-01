@@ -239,3 +239,107 @@ export interface ReleaseDetail extends Release {
     /** Public tasks only, ordered by short ID. */
     tasks: ReleaseTask[];
 }
+/* =======================
+ * Knowledge base (@since v1.3.0)
+ * ======================= */
+
+/**
+ * A public knowledge base tag.
+ *
+ * @since v1.3.0
+ */
+export interface KbTag {
+    id: string;
+    name: string;
+    /** Hex colour, e.g. `#cccccc`. */
+    color: string | null;
+}
+
+/**
+ * A public knowledge base tag as `org.kb.tags` lists it.
+ *
+ * @since v1.3.0
+ */
+export interface KbTagWithCount extends KbTag {
+    /** How many public articles have this tag. */
+    articleCount: number;
+}
+
+/**
+ * A public collection that has at least one public article.
+ *
+ * @since v1.3.0
+ */
+export interface KbCollection {
+    id: string;
+    name: string;
+    slug: string;
+    description: string | null;
+    /** How many public articles it has. */
+    articleCount: number;
+    /** The collection's page on the organization's public portal. */
+    url: string;
+}
+
+/**
+ * The collection an article is in.
+ *
+ * @since v1.3.0
+ */
+export interface KbCollectionRef {
+    id: string;
+    name: string;
+    slug: string;
+}
+
+/**
+ * A published, public article in a list: no content, a plain-text excerpt instead.
+ *
+ * @since v1.3.0
+ */
+export interface KbArticleSummary {
+    id: string;
+    title: string;
+    /** Unique in the organization. */
+    slug: string;
+    /** Plain text, up to about 160 characters. */
+    excerpt: string;
+    collection: KbCollectionRef;
+    /** Public tags only, by name. */
+    tags: KbTag[];
+    /** Published version number. */
+    version: number;
+    /** When the current version was published. */
+    publishedAt: string | null;
+    /** The article's page on the organization's public portal, e.g. `https://acme.sayr.io/kb/guides/setup`. */
+    url: string;
+}
+
+/**
+ * A published, public article with its content, as `org.kb.article` returns it.
+ *
+ * @since v1.3.0
+ */
+export interface KbArticle extends KbArticleSummary {
+    /** Published content in ProseKit JSON format. */
+    content: unknown | null;
+    /** Published content as HTML, with unsafe links and media removed. */
+    contentHtml: string;
+    /** Published content as Markdown. */
+    contentMarkdown: string;
+}
+
+/**
+ * A knowledge base search result.
+ *
+ * @since v1.3.0
+ */
+export interface KbSearchHit {
+    id: string;
+    title: string;
+    slug: string;
+    collection: KbCollectionRef;
+    /** Plain text around the first match, or null. */
+    snippet: string | null;
+    url: string;
+}

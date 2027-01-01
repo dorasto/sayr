@@ -23,6 +23,7 @@ import { prosekitJSONToHTML } from "@/prosekit/html";
 import { prosekitJSONToMarkdown } from "@/prosekit/markdown";
 import { describeOkNotFound, describePaginatedRoute } from "../../../../openapi/helpers";
 import { errorResponse, paginatedSuccessResponse, successResponse } from "../../../../responses";
+import { apiPublicKbV1 } from "./knowledgeBase";
 import { Route as apiPublicMeV1 } from "./me/index";
 import { invalidRequestResponse } from "./me/release-schemas";
 import { type PublicTaskSource, publicParentId, publicTaskUrl, toPublicApiRelease, toPublicApiTask } from "./serialize";
@@ -1457,4 +1458,6 @@ apiPublicRouteV1.get(
 );
 
 // ME routes
+// Public knowledge base (SAY-129): its own file, with its own rate limit and cache headers.
+apiPublicRouteV1.route("/", apiPublicKbV1);
 apiPublicRouteV1.route("/me", apiPublicMeV1);

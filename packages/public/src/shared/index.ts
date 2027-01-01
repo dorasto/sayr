@@ -51,3 +51,47 @@ export function buildReleaseListParams(params?: ReleaseListParams): URLSearchPar
     if (params?.page != null) q.set("page", String(params.page));
     return q;
 }
+/**
+ * Query for `org.kb.articles`.
+ *
+ * @since v1.3.0
+ */
+export interface KbArticleListParams extends PaginationParams {
+    /** Only articles in this collection (its slug). */
+    collection?: string;
+    /** Only articles with this tag (its ID). */
+    tag?: string;
+}
+
+/**
+ * Query for `org.kb.search`.
+ *
+ * @since v1.3.0
+ */
+export interface KbSearchParams {
+    /** Only search this collection (its slug). */
+    collection?: string;
+    /** Only search articles with this tag (its ID). */
+    tag?: string;
+    /** Most results (default 10, max 50). */
+    limit?: number;
+}
+
+/** Only the given fields are sent, so the API defaults apply (`limit` 20, max 50; `page` 1). @since v1.3.0 */
+export function buildKbArticleListParams(params?: KbArticleListParams): URLSearchParams {
+    const q = new URLSearchParams();
+    if (params?.collection) q.set("collection", params.collection);
+    if (params?.tag) q.set("tag", params.tag);
+    if (params?.limit != null) q.set("limit", String(params.limit));
+    if (params?.page != null) q.set("page", String(params.page));
+    return q;
+}
+
+/** The search text plus only the given fields. @since v1.3.0 */
+export function buildKbSearchParams(query: string, params?: KbSearchParams): URLSearchParams {
+    const q = new URLSearchParams({ q: query });
+    if (params?.collection) q.set("collection", params.collection);
+    if (params?.tag) q.set("tag", params.tag);
+    if (params?.limit != null) q.set("limit", String(params.limit));
+    return q;
+}

@@ -425,6 +425,136 @@ export async function listPublicKbArticleTags(orgId: string, articleIds: string[
 		.orderBy(asc(schema.kbTag.name));
 }
 
+// ─── Public read API (SAY-129) ───────────────────────────────────────────────
+
+/** Public articles that have a public tag `tagId`. */
+function kbArticleHasPublicTag(tagId: string): SQL {
+	return sql`exists (${db
+		.select({ one: sql`1` })
+		.from(schema.kbArticleTag)
+		.innerJoin(schema.kbTag, eq(schema.kbTag.id, schema.kbArticleTag.tagId))
+		.where(
+			and(
+				eq(schema.kbArticleTag.articleId, schema.kbArticle.id),
+				eq(schema.kbArticleTag.tagId, tagId),
+				eq(schema.kbTag.visible, "public")
+			)
+		)})`;
+}
+
+/**
+ * One page of an organization's public articles, in the order the public knowledge base shows them (collection, then
+ * article position), optionally in one collection and/or with one public tag. `total` counts every match.
+ */
+export async function listPublicKbArticlesPage(
+	orgId: string,
+	opts: { collectionId?: string; tagId?: string; page: number; limit: number }
+) {
+	const where = and(
+		eq(schema.kbArticle.organizationId, orgId),
+		kbArticlePublicWhere(),
+		opts.collectionId ? eq(schema.kbArticle.collectionId, opts.collectionId) : undefined,
+		opts.tagId ? kbArticleHasPublicTag(opts.tagId) : undefined
+	);
+	const [rows, [count]] = await Promise.all([
+		db
+			.select({
+				id: schema.kbArticle.id,
+				title: schema.kbArticle.title,
+				slug: schema.kbArticle.slug,
+				publishedContent: schema.kbArticle.publishedContent,
+				publishedAt: schema.kbArticle.publishedAt,
+				publishedVersion: schema.kbArticle.publishedVersion,
+				collection: {
+					id: schema.kbCollection.id,
+					name: schema.kbCollection.name,
+					slug: schema.kbCollection.slug,
+				},
+			})
+			.from(schema.kbArticle)
+			.innerJoin(schema.kbCollection, eq(schema.kbCollection.id, schema.kbArticle.collectionId))
+			.where(where)
+			.orderBy(asc(schema.kbCollection.position), asc(schema.kbArticle.position), asc(schema.kbArticle.createdAt))
+			.limit(opts.limit)
+			.offset((opts.page - 1) * opts.limit),
+		db
+			.select({ count: sql<number>`count(*)::int` })
+			.from(schema.kbArticle)
+			.innerJoin(schema.kbCollection, eq(schema.kbCollection.id, schema.kbArticle.collectionId))
+			.where(where),
+	]);
+	return { rows, total: count?.count ?? 0 };
+}
+
+/**
+ * Which articles readers can see right now (`kbArticlePublicWhere`), among those given by id, in a collection, or with
+ * a tag (any of the three; none = the whole org). Lets writes tell the public channel only about changes readers can
+ * see: call it before and after the change.
+ */
+export async function listLiveKbArticleIds(
+	orgId: string,
+	scope: { articleIds?: string[]; collectionId?: string; tagId?: string } = {}
+): Promise<string[]> {
+	if (scope.articleIds?.length === 0) return [];
+	const rows = await db
+		.select({ id: schema.kbArticle.id })
+		.from(schema.kbArticle)
+		.innerJoin(schema.kbCollection, eq(schema.kbCollection.id, schema.kbArticle.collectionId))
+		.where(
+			and(
+				eq(schema.kbArticle.organizationId, orgId),
+				kbArticlePublicWhere(),
+				scope.articleIds ? inArray(schema.kbArticle.id, scope.articleIds) : undefined,
+				scope.collectionId ? eq(schema.kbArticle.collectionId, scope.collectionId) : undefined,
+				scope.tagId
+					? inArray(
+							schema.kbArticle.id,
+							db
+								.select({ id: schema.kbArticleTag.articleId })
+								.from(schema.kbArticleTag)
+								.where(eq(schema.kbArticleTag.tagId, scope.tagId))
+						)
+					: undefined
+			)
+		);
+	return rows.map((row) => row.id);
+}
+
+/** Public collections that have at least one public article, in position order, with how many they have. */
+export async function listPublicKbCollections(orgId: string) {
+	return db
+		.select({
+			id: schema.kbCollection.id,
+			name: schema.kbCollection.name,
+			slug: schema.kbCollection.slug,
+			description: schema.kbCollection.description,
+			articleCount: sql<number>`count(${schema.kbArticle.id})::int`,
+		})
+		.from(schema.kbCollection)
+		.innerJoin(schema.kbArticle, eq(schema.kbArticle.collectionId, schema.kbCollection.id))
+		.where(and(eq(schema.kbCollection.organizationId, orgId), kbArticlePublicWhere()))
+		.groupBy(schema.kbCollection.id)
+		.orderBy(asc(schema.kbCollection.position), asc(schema.kbCollection.createdAt));
+}
+
+/** Public tags used by at least one public article, by name, with how many public articles have them. */
+export async function listPublicKbTags(orgId: string) {
+	return db
+		.select({
+			id: schema.kbTag.id,
+			name: schema.kbTag.name,
+			color: schema.kbTag.color,
+			articleCount: sql<number>`count(${schema.kbArticle.id})::int`,
+		})
+		.from(schema.kbTag)
+		.innerJoin(schema.kbArticleTag, eq(schema.kbArticleTag.tagId, schema.kbTag.id))
+		.innerJoin(schema.kbArticle, eq(schema.kbArticle.id, schema.kbArticleTag.articleId))
+		.innerJoin(schema.kbCollection, eq(schema.kbCollection.id, schema.kbArticle.collectionId))
+		.where(and(eq(schema.kbTag.organizationId, orgId), eq(schema.kbTag.visible, "public"), kbArticlePublicWhere()))
+		.groupBy(schema.kbTag.id)
+		.orderBy(asc(schema.kbTag.name));
+}
+
 export async function createKbArticle(input: {
 	/** Set when the caller needs the id up front (e.g. a blank article whose slug is its id). */
 	id?: string;

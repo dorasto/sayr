@@ -1,8 +1,8 @@
+import { sanitizeDocJSON } from "@repo/util";
 import { parseHTML } from "linkedom";
 import type { NodeJSON } from "prosekit/core";
 import { createEditor, htmlFromJSON } from "prosekit/core";
 import { defineExtension } from "@/components/prosekit/extensions";
-import { sanitizeDocJSON } from "@/components/prosekit/sanitize-doc";
 import { type KbHeading, toHeadingDepths, uniqueHeadingIds } from "@/lib/portal/kb";
 import { extractTextContent } from "@/lib/util";
 

@@ -290,10 +290,17 @@ export type ServerEventMessage =
 			type: "UPDATE_KB_FEEDBACK";
 			data: { articleId: string };
 	  })
-	// Public channel: a live article was published, updated or taken down (SAY-123); readers refetch it.
+	// Public channel: an article readers can see (or could, before this change) was published, edited, hidden, retagged
+	// or deleted (SAY-123, SAY-129); readers refetch it.
 	| (BaseMessage & {
 			type: "UPDATE_KB_PUBLIC_ARTICLE";
 			data: { articleId: string };
+	  })
+	// Public channel: the public knowledge base's lists changed (a public collection or tag, or the order); readers
+	// refetch them (SAY-129).
+	| (BaseMessage & {
+			type: "UPDATE_KB_PUBLIC_INDEX";
+			data: Record<string, never>;
 	  })
 	// Who has something open in this room, e.g. a knowledge base draft (SAY-122). `target` is what they have open
 	// (an article id); `userIds` is everyone there now, deduplicated across tabs.

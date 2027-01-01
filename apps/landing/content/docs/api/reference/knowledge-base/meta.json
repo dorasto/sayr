@@ -1,0 +1,10 @@
+{
+  "title": "Knowledge base",
+  "pages": [
+    "getOrganizationByOrgSlugKbCollections",
+    "getOrganizationByOrgSlugKbTags",
+    "getOrganizationByOrgSlugKbArticles",
+    "getOrganizationByOrgSlugKbSearch",
+    "getOrganizationByOrgSlugKbArticlesByArticleSlug"
+  ]
+}

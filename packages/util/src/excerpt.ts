@@ -1,4 +1,4 @@
-import { extractTaskText } from "@repo/util";
+import { extractTaskText } from "./index";
 
 /** Default excerpt length shown under a post title on the board. */
 export const EXCERPT_LENGTH = 240;

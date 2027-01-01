@@ -1,6 +1,7 @@
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@repo/ui/components/input-group";
 import { Separator } from "@repo/ui/components/separator";
 import { normalizeUrl } from "@repo/ui/lib/utils";
+import { isSafeLinkHref } from "@repo/util";
 import {
 	IconBold,
 	IconCheck,
@@ -20,7 +21,6 @@ import type { EditorState } from "prosekit/pm/state";
 import { useEditor, useEditorDerivedValue } from "prosekit/react";
 import { InlinePopover } from "prosekit/react/inline-popover";
 import { useState } from "react";
-import { isSafeLinkHref } from "@/lib/portal/link-safety";
 import { useEditorMode } from "../editor-mode-context";
 import { Button } from "./button";
 

@@ -10,6 +10,12 @@ export type RequestOptions = {
     signal?: AbortSignal;
     /** Sends this request to another server than the one set with `setBaseUrl`. @since v1.2.0 */
     baseUrl?: string;
+    /**
+     * The `fetch` cache mode. Knowledge base responses may be cached for up to a minute, then served stale for up to 5
+     * more while the cache refreshes; pass `"no-cache"` to skip a cached copy, e.g. after a live event says something
+     * changed. @since v1.3.0
+     */
+    cache?: RequestCache;
 };
 
 export interface ApiResult<T> {
@@ -112,6 +118,7 @@ export async function request<T>(
 
         res = await fetch(url, {
             method,
+            ...(opts.cache ? { cache: opts.cache } : {}),
             headers: {
                 ...(config.token
                     ? { Authorization: `Bearer ${config.token}` }
