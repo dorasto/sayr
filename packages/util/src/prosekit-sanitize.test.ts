@@ -60,6 +60,13 @@ describe("sanitizeDocJSON", () => {
 		expect(out.content?.[0]?.content?.map((node) => node.marks)).toEqual([[], [], []]);
 	});
 
+	it("trims a long whitespace run quickly", () => {
+		const href = `https://example.com/${" ".repeat(64000)}x`;
+		const started = performance.now();
+		sanitizeDocJSON(doc([{ type: "text", text: "x", marks: [{ type: "link", attrs: { href } }] }]));
+		expect(performance.now() - started).toBeLessThan(200);
+	});
+
 	it("keeps absolute https and mailto links as they are", () => {
 		const out = sanitizeDocJSON(
 			doc([

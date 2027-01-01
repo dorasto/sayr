@@ -74,9 +74,20 @@ export function normalizeDocJSON<T extends DocNodeJSON>(node: T): T {
  * sees (`java\tscript:` is `javascript:`). Scheme-less hrefs become `https://...`, matching the editor (`normalizeUrl`
  * in @repo/ui), so renderers outside the editor don't emit them as relative links.
  */
+/**
+ * Trims leading/trailing control characters and spaces (code points up to U+0020), as the URL parser does. A scan,
+ * not a `[...]+$` regex, which backtracks quadratically on a long space run followed by other text.
+ */
+function trimControl(value: string): string {
+	let start = 0;
+	let end = value.length;
+	while (start < end && value.charCodeAt(start) <= 0x20) start++;
+	while (end > start && value.charCodeAt(end - 1) <= 0x20) end--;
+	return value.slice(start, end);
+}
+
 function safeLinkHref(href: string): string | null {
-	// biome-ignore lint/suspicious/noControlCharactersInRegex: trimming control chars is the point
-	const cleaned = href.replace(/[\t\n\r]/g, "").replace(/^[\u0000- ]+|[\u0000- ]+$/g, "");
+	const cleaned = trimControl(href.replace(/[\t\n\r]/g, ""));
 	if (!cleaned) return null;
 	const target = SCHEME_PATTERN.test(cleaned) ? cleaned : `https://${cleaned}`;
 	return isSafeLinkHref(target) ? target : null;
